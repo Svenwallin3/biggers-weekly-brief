@@ -38,6 +38,22 @@ const WEEK_KEY = () => {
   return `${now.getFullYear()}-W${String(week).padStart(2, "0")}`;
 };
 
+// Generate last N week keys for the selector
+const getPastWeekKeys = (n) => {
+  const keys = [];
+  const now = new Date();
+  for (let i = 0; i < n; i++) {
+    const d = new Date(now);
+    d.setDate(d.getDate() - i * 7);
+    const jan1 = new Date(d.getFullYear(), 0, 1);
+    const week = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7);
+    const key = `${d.getFullYear()}-W${String(week).padStart(2, "0")}`;
+    const bounds = getWeekBounds(d);
+    keys.push({ key, label: `${fmt(bounds.monday)} – ${fmt(bounds.sunday)}` });
+  }
+  return keys;
+};
+
 const isFirstMonday = () => { const d = new Date(); return d.getDay() === 1 && d.getDate() <= 7; };
 
 // ── MANAGERS ──────────────────────────────────────────────────────────────────
@@ -494,9 +510,9 @@ async function getSub(id, week) {
     return data ? data.data : null;
   } catch { return null; }
 }
-async function getAllThisWeek() {
+async function getAllForWeek(weekKey) {
   const out = {};
-  for (const id of Object.keys(MANAGERS)) out[id] = await getSub(id, WEEK_KEY());
+  for (const id of Object.keys(MANAGERS)) out[id] = await getSub(id, weekKey);
   return out;
 }
 async function getPriorFlags(id) {
@@ -645,12 +661,17 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .done-h{font-family:'Playfair Display',serif;font-size:26px;font-weight:700;color:var(--accent);margin-bottom:8px}
 .done-p{font-size:15px;color:var(--ink3);margin-bottom:24px;line-height:1.55}
 
-.dash-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:14px}
+.dash-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:14px}
 .dash-h{font-family:'Playfair Display',serif;font-size:24px;font-weight:700;color:var(--ink)}
 .dash-sub{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4);margin-top:3px}
 .dash-tabs{display:flex;border-bottom:2px solid var(--border);margin-bottom:24px}
 .tab{padding:10px 20px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-family:'IBM Plex Mono',monospace;cursor:pointer;border:none;background:transparent;color:var(--ink4);border-bottom:3px solid transparent;transition:all .15s;margin-bottom:-2px}
 .tab.on{color:var(--accent);border-bottom-color:var(--accent)}
+
+.week-selector{display:flex;align-items:center;gap:10px;margin-bottom:24px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.week-selector-label{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink4);white-space:nowrap}
+.week-selector select{flex:1;padding:7px 10px;border:1px solid var(--border);background:#fff;color:var(--ink);font-family:'IBM Plex Mono',monospace;font-size:11px;border-radius:3px;outline:none;cursor:pointer}
+.week-selector select:focus{border-color:var(--accent)}
 
 .status-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:10px;margin-bottom:20px}
 .status-card{border:2px solid var(--border);border-radius:4px;padding:12px 14px;background:var(--surface)}
@@ -711,6 +732,9 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
   .login-card{padding:28px 20px}
   .conf-grid{gap:6px}
   .btn-row{flex-direction:column}
+  .week-selector{flex-direction:column;align-items:flex-start}
+  .dash-tabs{overflow-x:auto}
+  .tab{padding:10px 14px;white-space:nowrap}
 }
 `;
 
@@ -974,14 +998,43 @@ function ManagerForm({ id, onLogout }) {
 
 // ── CEO DASHBOARD ─────────────────────────────────────────────────────────────
 function Dashboard({ onLogout }) {
+  const WEEK_OPTIONS = getPastWeekKeys(12);
   const [tab, setTab] = useState("overview");
   const [subs, setSubs] = useState({});
   const [loading, setLoading] = useState(true);
-  const week = WEEK_KEY();
+  const [selectedWeek, setSelectedWeek] = useState(WEEK_OPTIONS[0].key);
+  const [selectedWeekLabel, setSelectedWeekLabel] = useState(WEEK_OPTIONS[0].label);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    (async () => { const data = await getAllThisWeek(); setSubs(data); setLoading(false); })();
-  }, []);
+  const loadSubs = async (weekKey) => {
+    setLoading(true);
+    const data = await getAllForWeek(weekKey);
+    setSubs(data);
+    setLoading(false);
+  };
+
+  useEffect(() => { loadSubs(selectedWeek); }, [selectedWeek]);
+
+  const handleWeekChange = (e) => {
+    const opt = WEEK_OPTIONS.find(w => w.key === e.target.value);
+    setSelectedWeek(opt.key);
+    setSelectedWeekLabel(opt.label);
+  };
+
+  const handleDelete = async (id) => {
+    setDeleting(true);
+    const { error } = await supabase
+      .from("submissions")
+      .delete()
+      .eq("manager_id", id)
+      .eq("week_key", selectedWeek);
+    if (!error) {
+      setSubs(prev => { const next = { ...prev }; delete next[id]; return next; });
+    }
+    setDeleteTarget(null);
+    setDeleting(false);
+  };
 
   const submitted = Object.keys(MANAGERS).filter(id => subs[id]);
   const missing = Object.keys(MANAGERS).filter(id => !subs[id]);
@@ -1009,7 +1062,7 @@ function Dashboard({ onLogout }) {
           </div>
         </div>
         {!s ? (
-          <div className="no-sub">No brief submitted for {week}. Follow up with {m.label.split(" ")[0]}.</div>
+          <div className="no-sub">No brief submitted for {selectedWeek}. Follow up with {m.label.split(" ")[0]}.</div>
         ) : (
           <div className="mgr-body">
             <div className="kpi-grid">
@@ -1088,16 +1141,44 @@ function Dashboard({ onLogout }) {
 
   return (
     <div className="screen"><div className="wrap-wide">
+
+      {/* ── DELETE CONFIRMATION MODAL ── */}
+      {deleteTarget && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ background: "#fff", borderRadius: 6, padding: 32, maxWidth: 400, width: "100%", boxShadow: "0 8px 32px rgba(0,0,0,0.2)" }}>
+            <div style={{ fontFamily: "IBM Plex Mono, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--warn)", marginBottom: 10 }}>Confirm Deletion</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: "var(--ink)", marginBottom: 8 }}>Delete {MANAGERS[deleteTarget].label}'s submission?</div>
+            <div style={{ fontSize: 13, color: "var(--ink4)", marginBottom: 24 }}>This cannot be undone. The manager will be able to resubmit for {selectedWeekLabel}.</div>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button className="btn" style={{ background: "var(--warn)", flex: 1 }} onClick={() => handleDelete(deleteTarget)} disabled={deleting}>
+                {deleting ? "Deleting..." : "Yes, Delete"}
+              </button>
+              <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="dash-top">
         <div>
-          <div className="dash-h">Weekly Brief — {THIS_WEEK.label}</div>
+          <div className="dash-h">Weekly Brief</div>
           <div className="dash-sub">{submitted.length} of {Object.keys(MANAGERS).length} submitted · CEO Dashboard</div>
         </div>
         <button className="logout-hdr" onClick={onLogout}>Sign out</button>
       </div>
 
+      {/* ── WEEK SELECTOR ── */}
+      <div className="week-selector">
+        <span className="week-selector-label">Viewing week of</span>
+        <select value={selectedWeek} onChange={handleWeekChange}>
+          {WEEK_OPTIONS.map((w, i) => (
+            <option key={w.key} value={w.key}>{w.label}{i === 0 ? " (current)" : ""}</option>
+          ))}
+        </select>
+      </div>
+
       <div className="dash-tabs">
-        {[["overview","Overview"],["flags","Flags & Escalations"],["managers","All Managers"]].map(([k, l]) => (
+        {[["overview","Overview"],["flags","Flags & Escalations"],["managers","All Managers"],["manage","Manage"]].map(([k, l]) => (
           <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1105,7 +1186,7 @@ function Dashboard({ onLogout }) {
       {tab === "overview" && (
         <div>
           <div className="sec">
-            <div className="sec-head"><div className="sec-num" style={{ background: "var(--accent)" }}>✓</div><div><div className="sec-title">Submission Status</div></div></div>
+            <div className="sec-head"><div className="sec-num" style={{ background: "var(--accent)" }}>✓</div><div><div className="sec-title">Submission Status — {selectedWeekLabel}</div></div></div>
             <div className="status-grid">
               {Object.entries(MANAGERS).map(([id, m]) => (
                 <div key={id} className={`status-card ${subs[id] ? "ok" : "missing"}`}>
@@ -1182,6 +1263,39 @@ function Dashboard({ onLogout }) {
       {tab === "managers" && (
         <div>{Object.keys(MANAGERS).map(id => <MgrCard key={id} id={id} />)}</div>
       )}
+
+      {tab === "manage" && (
+        <div>
+          <div className="sec">
+            <div className="sec-head">
+              <div className="sec-num" style={{ background: "var(--warn)" }}>✕</div>
+              <div>
+                <div className="sec-title">Manage Submissions</div>
+                <div className="sec-desc">Delete a submission to allow a manager to resubmit. Deletion is permanent and cannot be undone.</div>
+              </div>
+            </div>
+            {submitted.length === 0 && <div className="empty">No submissions for {selectedWeekLabel}.</div>}
+            {submitted.map(id => (
+              <div key={id} className="sum-row" style={{ justifyContent: "space-between" }}>
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)" }}>{MANAGERS[id].label}</div>
+                  <div style={{ fontFamily: "IBM Plex Mono, monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{MANAGERS[id].role}</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span className="badge badge-g">Submitted</span>
+                  <button
+                    onClick={() => setDeleteTarget(id)}
+                    style={{ fontFamily: "IBM Plex Mono, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".06em", padding: "5px 12px", border: "1px solid var(--warn)", background: "var(--warn-light)", color: "var(--warn)", borderRadius: 3, cursor: "pointer" }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
     </div></div>
   );
 }
