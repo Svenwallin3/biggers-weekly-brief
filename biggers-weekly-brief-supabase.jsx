@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -26,7 +26,7 @@ const THIS_WEEK = (() => {
 
 const PRIOR_YEAR_WEEK = (() => {
   const py = new Date();
-  py.setDate(py.getDate() - 364); // 52 weeks back keeps Mon-Sun alignment
+  py.setDate(py.getDate() - 364);
   const b = getWeekBounds(py);
   return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` };
 })();
@@ -38,7 +38,6 @@ const WEEK_KEY = () => {
   return `${now.getFullYear()}-W${String(week).padStart(2, "0")}`;
 };
 
-// Generate last N week keys for the selector
 const getPastWeekKeys = (n) => {
   const keys = [];
   const now = new Date();
@@ -56,6 +55,25 @@ const getPastWeekKeys = (n) => {
 
 const isFirstMonday = () => { const d = new Date(); return d.getDay() === 1 && d.getDate() <= 7; };
 
+// Brief is available Sunday (day 0) and Monday (day 1) only
+const isBriefDay = () => { const d = new Date().getDay(); return d === 0 || d === 1; };
+
+// Days remaining until due date
+const daysUntil = (dueDateStr) => {
+  if (!dueDateStr) return null;
+  const due = new Date(dueDateStr + "T00:00:00");
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Math.ceil((due - today) / 86400000);
+};
+
+// 30-day cutoff for completed history
+const THIRTY_DAYS_AGO = (() => {
+  const d = new Date();
+  d.setDate(d.getDate() - 30);
+  return d;
+})();
+
 // ── MANAGERS ──────────────────────────────────────────────────────────────────
 const CEO_PIN = "9999";
 const MANAGERS = {
@@ -66,6 +84,138 @@ const MANAGERS = {
   kate:   { pin: "1005", label: "Kate Wade",         role: "Delivery Manager",           color: "#1a3a4a" },
   ashley: { pin: "1006", label: "Ashley Massengill", role: "Marketing & CX Manager",     color: "#3a2800" },
 };
+
+// ── OPEN ITEMS — SUPABASE FUNCTIONS ──────────────────────────────────────────
+async function getOpenItems(managerId) {
+  try {
+    const { data } = await supabase
+      .from("open_items")
+      .select("*")
+      .eq("manager_id", managerId)
+      .order("created_at", { ascending: true });
+    return data || [];
+  } catch { return []; }
+}
+
+async function addOpenItem(managerId, itemText, dueDate, addedBy, category = null) {
+  try {
+    const { data, error } = await supabase
+      .from("open_items")
+      .insert({
+        manager_id: managerId,
+        item_text: itemText,
+        due_date: dueDate,
+        added_by: addedBy,
+        category: category,
+        week_added: WEEK_KEY(),
+        completed: false,
+      })
+      .select()
+      .single();
+    if (error) throw error;
+    return data;
+  } catch (e) { console.error(e); return null; }
+}
+
+async function completeOpenItem(itemId) {
+  try {
+    await supabase
+      .from("open_items")
+      .update({ completed: true, completed_at: new Date().toISOString() })
+      .eq("id", itemId);
+  } catch (e) { console.error(e); }
+}
+
+async function uncompleteOpenItem(itemId) {
+  try {
+    await supabase
+      .from("open_items")
+      .update({ completed: false, completed_at: null })
+      .eq("id", itemId);
+  } catch (e) { console.error(e); }
+}
+
+async function deleteOpenItem(itemId) {
+  try {
+    await supabase.from("open_items").delete().eq("id", itemId);
+  } catch (e) { console.error(e); }
+}
+
+// ── CEO NOTE — SUPABASE FUNCTIONS ────────────────────────────────────────────
+async function getCEONote(managerId) {
+  try {
+    const { data } = await supabase
+      .from("ceo_notes")
+      .select("*")
+      .eq("manager_id", managerId)
+      .maybeSingle();
+    return data;
+  } catch { return null; }
+}
+
+async function saveCEONote(managerId, noteText) {
+  try {
+    await supabase
+      .from("ceo_notes")
+      .upsert({ manager_id: managerId, note_text: noteText, updated_at: new Date().toISOString() }, { onConflict: "manager_id" });
+  } catch (e) { console.error(e); }
+}
+
+async function dismissCEONote(managerId) {
+  try {
+    await supabase
+      .from("ceo_notes")
+      .update({ dismissed: true })
+      .eq("manager_id", managerId);
+  } catch (e) { console.error(e); }
+}
+
+// ── DEVELOPMENT FOCUS — SUPABASE FUNCTIONS ────────────────────────────────────
+async function getDevFocus(managerId) {
+  try {
+    const { data } = await supabase
+      .from("dev_focus")
+      .select("*")
+      .eq("manager_id", managerId)
+      .maybeSingle();
+    return data;
+  } catch { return null; }
+}
+
+async function saveDevFocus(managerId, focusText) {
+  try {
+    await supabase
+      .from("dev_focus")
+      .upsert({ manager_id: managerId, focus_text: focusText, updated_at: new Date().toISOString() }, { onConflict: "manager_id" });
+  } catch (e) { console.error(e); }
+}
+
+// ── SUBMISSIONS ───────────────────────────────────────────────────────────────
+async function saveSub(id, data) {
+  try {
+    await supabase.from("submissions").upsert({
+      manager_id: id,
+      week_key: WEEK_KEY(),
+      data: { ...data, ts: new Date().toISOString(), week: WEEK_KEY(), id },
+    }, { onConflict: "manager_id,week_key" });
+  } catch (e) { console.error(e); }
+}
+async function getSub(id, week) {
+  try {
+    const { data } = await supabase
+      .from("submissions")
+      .select("data")
+      .eq("manager_id", id)
+      .eq("week_key", week)
+      .maybeSingle();
+    return data ? data.data : null;
+  } catch { return null; }
+}
+async function getAllForWeek(weekKey) {
+  const out = {};
+  for (const id of Object.keys(MANAGERS)) out[id] = await getSub(id, weekKey);
+  return out;
+}
 
 // ── UNIVERSAL LEADERSHIP QUESTIONS ───────────────────────────────────────────
 const LEADERSHIP = [
@@ -125,6 +275,13 @@ const LEADERSHIP = [
     options: ["No, I can resolve it", "Yes, needs CEO input"]
   },
   {
+    id: "forward_bridge",
+    label: "Based on what you wrote above, what is the one thing you are going to do differently this week?",
+    type: "textarea",
+    good: "I coached reactively all week instead of setting expectations at Monday's huddle. This week I am opening Monday with the two specific standards I need the team to execute and naming the person responsible for each. No more correcting after the fact.",
+    bad: "Going to try to be more proactive overall."
+  },
+  {
     id: "escalation",
     label: "What do you need from ownership this week to move forward on anything?",
     type: "textarea",
@@ -134,15 +291,85 @@ const LEADERSHIP = [
   },
 ];
 
+// ── ASHLEY LEADERSHIP QUESTIONS ───────────────────────────────────────────────
+const ASHLEY_LEADERSHIP = [
+  {
+    id: "collab_manager",
+    label: "Which manager did you collaborate with most this week and was the handoff or output clean? Where was there friction or misalignment?",
+    type: "textarea",
+    good: "Worked most closely with Kate on delivery email copy. Handoff was clean — she gave me the product brief Monday morning and I had a draft back by noon. Friction point: she did not flag the strawberry inventory risk until after I had already written the hook around it. We need a standing check-in before I write.",
+    bad: "Worked with a few managers this week. Things went okay overall."
+  },
+  {
+    id: "input_quality",
+    label: "Did you get what you needed from Kate and the unit managers to execute content and emails this week? If not, what was missing and how did you handle it?",
+    type: "textarea",
+    good: "Did not get Tamara's floor highlights until Wednesday which pushed the Tuesday post to Thursday. I flagged it to her directly and we agreed on a Sunday noon deadline for her to send me the top three things happening on the floor that week.",
+    bad: "Mostly got what I needed. A few things came in late but I made it work."
+  },
+  {
+    id: "brand_standard",
+    label: "Where did you see something in the market, on social, or in any external communication this week that was off-brand? What did you do about it?",
+    type: "textarea",
+    good: "Quinn's team posted a photo to the CB location tag that used a generic stock-looking background. I messaged Quinn directly, explained why it missed, and offered to reshoot with the actual floor as the setting. She said yes and we scheduled it for Thursday.",
+    bad: "Things looked mostly on brand this week."
+  },
+  {
+    id: "self_development",
+    label: "What did you learn this week that made you better at this job?",
+    type: "textarea",
+    good: "I tested posting the same Reel at 7am versus our usual noon slot. The 7am post got 40% more reach in the first two hours. I am shifting all weekday video posts to early morning going forward.",
+    bad: "Learned a lot about content this week. Always improving."
+  },
+  {
+    id: "obstacle",
+    label: "What is the one thing heading into next week that is not resolved and needs a decision or resource to move forward?",
+    type: "textarea",
+    good: "I cannot build the fall content calendar without knowing the event lineup for September and October. That is Mason's lane. I need his confirmed event dates by Wednesday or the calendar will have gaps I am filling blind.",
+    bad: "A few things still in progress. Should be fine."
+  },
+  {
+    id: "obstacle_followup",
+    label: "Does this obstacle need a decision or resource from ownership to move forward?",
+    type: "select",
+    options: ["No, I can resolve it", "Yes, needs CEO input"]
+  },
+  {
+    id: "forward_bridge",
+    label: "Based on what you wrote above, what is the one thing you are going to do differently this week?",
+    type: "textarea",
+    good: "I have been waiting for managers to send me content inputs instead of prompting them with a deadline. This week I am sending a one-line message to each manager Sunday night with exactly what I need from them and when.",
+    bad: "Going to be more proactive about communication."
+  },
+  {
+    id: "escalation",
+    label: "What do you need from ownership this week to move forward on anything?",
+    type: "textarea",
+    hint: "If nothing, write 'none'",
+    good: "Need a decision on whether we are running a Labor Day promotion. If yes, I need to know the offer and the budget by Tuesday to build the campaign. If no, I am planning organic content only.",
+    bad: "Nothing right now."
+  },
+];
+
+// ── ONGOING ISSUES QUESTION (universal) ──────────────────────────────────────
+const ONGOING_ISSUES_Q = {
+  id: "ongoing_issues",
+  label: "What carried over unresolved from last week that affects this week?",
+  type: "textarea",
+  hint: "If nothing, write 'none'",
+  good: "The Saturday staffing gap from last week is still open. I have one confirmed cover but need a second. If not resolved by Wednesday this becomes a floor risk for the weekend.",
+  bad: "Not much carried over. Things are mostly resolved."
+};
+
 // ── QUESTIONS BY MANAGER ──────────────────────────────────────────────────────
 const QUESTIONS = {
 
   tamara: {
     kpis: [
-      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to the dates above. e.g. 11400" },
-      { id: "ly_labor_pct",  label: `Labor % — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same date range. e.g. 10.8" },
+      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK.label}`,            type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to the dates above. e.g. 11400" },
+      { id: "ly_labor_pct",  label: `Labor % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same date range. e.g. 10.8" },
       { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK.label}`,type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 312" },
-      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK.label}`,  type: "number", placeholder: "Clover → Reports → Sales Summary. Divide total sales by transaction count. e.g. 36.50" },
+      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Clover → Reports → Sales Summary. Divide total sales by transaction count. e.g. 36.50" },
       { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK.label}`, type: "text", placeholder: "Clover → Reports → Categories. e.g. Produce" },
     ],
     narrative: [
@@ -180,13 +407,13 @@ const QUESTIONS = {
 
   quinn: {
     kpis: [
-      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK.label}`,                    type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to dates above. e.g. 6800" },
-      { id: "ly_labor_pct",  label: `Labor % excluding Maya — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same dates. Subtract Maya's hours manually. e.g. 13.2" },
-      { id: "ly_maya_hours", label: `Maya's Hours — ${PRIOR_YEAR_WEEK.label}`,             type: "number", placeholder: "Homebase → Reports → Employee Hours. Filter by Maya's name. e.g. 16" },
-      { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 198" },
-      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Clover total sales divided by transaction count. e.g. 34.00" },
-      { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK.label}`,     type: "text",   placeholder: "Clover → Reports → Categories. e.g. Plants" },
-      { id: "maintenance",   label: "Open maintenance or facility issues this week?",       type: "textarea", placeholder: "Describe each issue and how long it has been open. Write 'none' if clear." },
+      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK.label}`,                     type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to dates above. e.g. 6800" },
+      { id: "ly_labor_pct",  label: `Labor % excluding Maya — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same dates. Subtract Maya's hours manually. e.g. 13.2" },
+      { id: "ly_maya_hours", label: `Maya's Hours — ${PRIOR_YEAR_WEEK.label}`,              type: "number", placeholder: "Homebase → Reports → Employee Hours. Filter by Maya's name. e.g. 16" },
+      { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 198" },
+      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Clover total sales divided by transaction count. e.g. 34.00" },
+      { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK.label}`,      type: "text",   placeholder: "Clover → Reports → Categories. e.g. Plants" },
+      { id: "maintenance",   label: "Open maintenance or facility issues this week?",        type: "textarea", placeholder: "Describe each issue and how long it has been open. Write 'none' if clear." },
     ],
     narrative: [
       {
@@ -223,11 +450,11 @@ const QUESTIONS = {
 
   mason: {
     kpis: [
-      { id: "ly_bar_sales",   label: `Bar Sales — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 2900" },
-      { id: "ly_labor_pct",   label: `Bar Labor % — ${PRIOR_YEAR_WEEK.label}`,       type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 21" },
-      { id: "ly_events",      label: `Events or Music Nights Run — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "How many paid or scheduled events ran that week. e.g. 2" },
-      { id: "ly_top_seller",  label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,  type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Local IPA" },
-      { id: "ly_bev_cost_pct",label: `Beverage Cost % — ${PRIOR_YEAR_WEEK.label}`,  type: "number", placeholder: "Add up that week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 24" },
+      { id: "ly_bar_sales",    label: `Bar Sales — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 2900" },
+      { id: "ly_labor_pct",    label: `Bar Labor % — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 21" },
+      { id: "ly_events",       label: `Events or Music Nights Run — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "How many paid or scheduled events ran that week. e.g. 2" },
+      { id: "ly_top_seller",   label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,   type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Local IPA" },
+      { id: "ly_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Add up that week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 24" },
     ],
     narrative: [
       {
@@ -264,12 +491,12 @@ const QUESTIONS = {
 
   emily: {
     kpis: [
-      { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK.label}`,      type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
-      { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
-      { id: "ly_sysco",         label: `Sysco Invoice Total — ${PRIOR_YEAR_WEEK.label}`,type: "number", placeholder: "Log in to Sysco.com → Order History. Find invoices from that week. Add them up. e.g. 1640" },
+      { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK.label}`,       type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
+      { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK.label}`,     type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
+      { id: "ly_sysco",         label: `Sysco Invoice Total — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Log in to Sysco.com → Order History. Find invoices from that week. Add them up. e.g. 1640" },
       { id: "ly_usfoods",       label: `US Foods Invoice Total — ${PRIOR_YEAR_WEEK.label}`,type: "number", placeholder: "Log in to USFoods.com → My Orders → Order History. Find invoices from that week. Add them up. e.g. 580" },
-      { id: "ly_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Add Sysco + US Foods invoice totals. Divide by kitchen sales. Multiply by 100. Or pull from Meez if available. e.g. 31" },
-      { id: "ly_top_seller",    label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,   type: "text",   placeholder: "Clover → Reports → Items. Filter kitchen category. e.g. Chicken Salad" },
+      { id: "ly_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Add Sysco + US Foods invoice totals. Divide by kitchen sales. Multiply by 100. e.g. 31" },
+      { id: "ly_top_seller",    label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,    type: "text",   placeholder: "Clover → Reports → Items. Filter kitchen category. e.g. Chicken Salad" },
     ],
     narrative: [
       {
@@ -306,17 +533,17 @@ const QUESTIONS = {
 
   kate: {
     kpis: [
-      { id: "ly_orders",     label: `Total Orders — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
-      { id: "ly_total_sales",label: `Total Delivery Sales — ${PRIOR_YEAR_WEEK.label}`,  type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
-      { id: "ly_avg_order",  label: `Avg Order Value — ${PRIOR_YEAR_WEEK.label}`,       type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
-      { id: "ly_fulfill",    label: `Fulfillment Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. Pull from your order records. e.g. 88" },
-      { id: "ly_top_1",      label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,      type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
-      { id: "ly_top_2",      label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,  type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
-      { id: "ly_email1_open",label: `Email 1 Open Rate % — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent that week. Click it. Open rate is shown in the campaign summary. e.g. 31" },
-      { id: "ly_email1_ctr", label: `Email 1 CTR % — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered, shown as a percentage. e.g. 4.8" },
-      { id: "ly_email2_open",label: `Email 2 Open Rate % — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent that week. Open rate in the campaign summary. e.g. 28" },
-      { id: "ly_email2_ctr", label: `Email 2 CTR % — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
-      { id: "ly_cb_cogs",    label: `Est. CB Inventory Cost Used — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
+      { id: "ly_orders",      label: `Total Orders — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
+      { id: "ly_total_sales", label: `Total Delivery Sales — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
+      { id: "ly_avg_order",   label: `Avg Order Value — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
+      { id: "ly_fulfill",     label: `Fulfillment Rate % — ${PRIOR_YEAR_WEEK.label}`,     type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
+      { id: "ly_top_1",       label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,       type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
+      { id: "ly_top_2",       label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,   type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
+      { id: "ly_email1_open", label: `Email 1 Open Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent that week. Open rate in campaign summary. e.g. 31" },
+      { id: "ly_email1_ctr",  label: `Email 1 CTR % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
+      { id: "ly_email2_open", label: `Email 2 Open Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent that week. Open rate. e.g. 28" },
+      { id: "ly_email2_ctr",  label: `Email 2 CTR % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
+      { id: "ly_cb_cogs",     label: `Est. CB Inventory Cost Used — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
     ],
     narrative: [
       {
@@ -429,16 +656,16 @@ const QUESTIONS = {
 
   ashley: {
     kpis: [
-      { id: "ly_ig_reach",    label: `Instagram Reach — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range using the calendar icon. Use the dates above. e.g. 3800" },
-      { id: "ly_ig_engage",   label: `Instagram Engagement Rate % — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
-      { id: "ly_ig_follows",  label: `Follower Change — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of that week. e.g. +28" },
-      { id: "ly_profile_visits",label:`Profile Visits — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
-      { id: "ly_story_reach", label: `Story Reach — ${PRIOR_YEAR_WEEK.label}`,             type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories that week. e.g. 880" },
-      { id: "ly_posts",       label: `Posts Published — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
-      { id: "ly_video_ratio", label: `Video vs Still Ratio — ${PRIOR_YEAR_WEEK.label}`,    type: "text",   placeholder: "e.g. 2 video / 2 still" },
-      { id: "ly_email_open",  label: `Newsletter Open Rate % — ${PRIOR_YEAR_WEEK.label}`,  type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent that week. Open rate is shown in the campaign row. e.g. 26" },
-      { id: "ly_email_ctr",   label: `Newsletter CTR % — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered, shown as a percentage. e.g. 3.8" },
-      { id: "ly_list_size",   label: `Email List Size — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of that date. e.g. 1840" },
+      { id: "ly_ig_reach",      label: `Instagram Reach — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range to dates above. e.g. 3800" },
+      { id: "ly_ig_engage",     label: `Instagram Engagement Rate % — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
+      { id: "ly_ig_follows",    label: `Follower Change — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of that week. e.g. +28" },
+      { id: "ly_profile_visits",label: `Profile Visits — ${PRIOR_YEAR_WEEK.label}`,            type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
+      { id: "ly_story_reach",   label: `Story Reach — ${PRIOR_YEAR_WEEK.label}`,               type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories that week. e.g. 880" },
+      { id: "ly_posts",         label: `Posts Published — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
+      { id: "ly_video_ratio",   label: `Video vs Still Ratio — ${PRIOR_YEAR_WEEK.label}`,      type: "text",   placeholder: "e.g. 2 video / 2 still" },
+      { id: "ly_email_open",    label: `Newsletter Open Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent that week. Open rate in the campaign row. e.g. 26" },
+      { id: "ly_email_ctr",     label: `Newsletter CTR % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. e.g. 3.8" },
+      { id: "ly_list_size",     label: `Email List Size — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of that date. e.g. 1840" },
     ],
     narrative: [
       {
@@ -485,49 +712,9 @@ const QUESTIONS = {
         bad: "1. Post more video. 2. Work on the email. 3. Improve engagement."
       },
     ],
-    leadership: LEADERSHIP,
+    leadership: ASHLEY_LEADERSHIP,
   },
 };
-
-// ── STORAGE ───────────────────────────────────────────────────────────────────
-async function saveSub(id, data) {
-  try {
-    await supabase.from("submissions").upsert({
-      manager_id: id,
-      week_key: WEEK_KEY(),
-      data: { ...data, ts: new Date().toISOString(), week: WEEK_KEY(), id },
-    }, { onConflict: "manager_id,week_key" });
-  } catch (e) { console.error(e); }
-}
-async function getSub(id, week) {
-  try {
-    const { data } = await supabase
-      .from("submissions")
-      .select("data")
-      .eq("manager_id", id)
-      .eq("week_key", week)
-      .maybeSingle();
-    return data ? data.data : null;
-  } catch { return null; }
-}
-async function getAllForWeek(weekKey) {
-  const out = {};
-  for (const id of Object.keys(MANAGERS)) out[id] = await getSub(id, weekKey);
-  return out;
-}
-async function getPriorFlags(id) {
-  const items = []; const now = new Date();
-  for (let w = 1; w <= 4; w++) {
-    const d = new Date(now); d.setDate(d.getDate() - w * 7);
-    const jan1 = new Date(d.getFullYear(), 0, 1);
-    const wk = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7);
-    const wkStr = `${d.getFullYear()}-W${String(wk).padStart(2, "0")}`;
-    const sub = await getSub(id, wkStr);
-    if (sub?.obstacle_followup === "Yes, needs CEO input" && sub?.obstacle)
-      items.push({ text: sub.obstacle, week: wkStr, weeksAgo: w });
-  }
-  return items;
-}
 
 // ── STYLES ────────────────────────────────────────────────────────────────────
 const S = `
@@ -551,6 +738,8 @@ const S = `
   --gold-light:#fdf7e3;
   --blue:#1a3570;
   --blue-light:#edf2fc;
+  --green:#1a6e2e;
+  --green-light:#e8f5ec;
 }
 body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-serif;font-size:16px;line-height:1.55}
 .page{min-height:100vh;display:flex;flex-direction:column}
@@ -603,6 +792,7 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 
 .btn{display:block;width:100%;padding:13px 20px;background:var(--accent);color:#fff;border:none;cursor:pointer;font-family:'Source Sans 3',sans-serif;font-size:15px;font-weight:700;letter-spacing:.02em;border-radius:4px;transition:background .15s;text-align:center}
 .btn:hover{background:var(--accent-hover)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
 .btn-ghost{background:transparent;color:var(--accent);border:2px solid var(--accent)}
 .btn-ghost:hover{background:var(--accent-light)}
 .btn-sm{width:auto;padding:8px 18px;font-size:13px}
@@ -619,14 +809,6 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .bench-title{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);font-weight:500;margin-bottom:4px}
 .bench-dates{font-size:15px;font-weight:700;color:var(--ink)}
 .bench-desc{font-size:13px;color:var(--ink3);margin-top:3px}
-
-.oi-banner{background:var(--gold-light);border:2px solid #d4aa00;border-left:5px solid var(--gold);padding:16px 18px;border-radius:4px;margin-bottom:24px}
-.oi-title{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--gold);font-weight:500;margin-bottom:12px}
-.oi-item{background:#fff;border:1px solid #e0cf80;padding:11px 14px;margin-bottom:8px;border-radius:4px}
-.oi-item:last-child{margin-bottom:0}
-.oi-text{font-size:14px;color:var(--ink);font-weight:600;margin-bottom:3px}
-.oi-meta{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--gold)}
-.oi-note{font-size:13px;color:var(--gold);margin-top:10px;font-weight:600}
 
 .form-hdr{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:18px 22px;margin-bottom:28px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .form-name{font-family:'Playfair Display',serif;font-size:22px;font-weight:700;color:var(--ink);margin-bottom:2px}
@@ -661,11 +843,60 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .done-h{font-family:'Playfair Display',serif;font-size:26px;font-weight:700;color:var(--accent);margin-bottom:8px}
 .done-p{font-size:15px;color:var(--ink3);margin-bottom:24px;line-height:1.55}
 
+/* ── OPEN ITEMS STYLES ── */
+.oi-screen{background:var(--surface);border:2px solid var(--border);border-radius:6px;padding:24px;margin-bottom:0}
+.oi-screen-title{font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);margin-bottom:4px}
+.oi-screen-sub{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4);text-transform:uppercase;letter-spacing:.1em;margin-bottom:20px}
+.oi-list{margin-bottom:16px}
+.oi-row{display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fff;border:1px solid var(--border);border-radius:4px;margin-bottom:6px}
+.oi-row.overdue-ceo{border-left:4px solid var(--warn);background:var(--warn-light)}
+.oi-row.overdue-mgr{border-left:4px solid var(--gold);background:var(--gold-light)}
+.oi-row.completed{opacity:.55}
+.oi-check{width:18px;height:18px;border:2px solid var(--border-strong);border-radius:3px;cursor:pointer;flex-shrink:0;display:flex;align-items:center;justify-content:center;transition:all .15s;background:#fff}
+.oi-check.checked{background:var(--accent);border-color:var(--accent);color:#fff;font-size:11px}
+.oi-check:hover{border-color:var(--accent)}
+.oi-content{flex:1;min-width:0}
+.oi-text{font-size:13px;font-weight:600;color:var(--ink);line-height:1.4}
+.oi-text.done-text{text-decoration:line-through;color:var(--ink4);font-weight:400}
+.oi-meta{display:flex;gap:8px;align-items:center;margin-top:3px;flex-wrap:wrap}
+.oi-by{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--ink4);text-transform:uppercase;letter-spacing:.05em}
+.oi-chip{font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:500;padding:2px 7px;border-radius:10px;text-transform:uppercase;letter-spacing:.05em}
+.chip-green{background:#ceebc3;color:#1a4a0e}
+.chip-gold{background:var(--gold-light);color:var(--gold)}
+.chip-red{background:#fdd8d8;color:#8a1a1a}
+
+.oi-add-form{background:#fff;border:1px solid var(--border);border-radius:4px;padding:14px;margin-top:10px}
+.oi-add-title{font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink4);margin-bottom:10px}
+.oi-add-row{display:flex;gap:8px;flex-wrap:wrap}
+.oi-add-row input,.oi-add-row input[type=date]{flex:1;min-width:140px;padding:9px 11px;border:1px solid var(--border);border-radius:4px;font-family:'Source Sans 3',sans-serif;font-size:13px;color:var(--ink);background:#fff;outline:none}
+.oi-add-row input:focus{border-color:var(--accent)}
+.oi-add-btn{padding:9px 16px;background:var(--accent);color:#fff;border:none;border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:11px;cursor:pointer;white-space:nowrap;text-transform:uppercase;letter-spacing:.06em}
+.oi-add-btn:disabled{opacity:.5;cursor:not-allowed}
+
+.oi-history-toggle{background:none;border:none;cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4);text-transform:uppercase;letter-spacing:.08em;padding:8px 0;display:flex;align-items:center;gap:5px;margin-top:8px;transition:color .15s}
+.oi-history-toggle:hover{color:var(--accent)}
+.oi-history-item{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface);border:1px solid var(--border);border-radius:4px;margin-bottom:4px;opacity:.7}
+.oi-history-text{font-size:12px;color:var(--ink3);text-decoration:line-through;flex:1}
+.oi-history-date{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--ink4)}
+
+/* ── CEO NOTE BANNER ── */
+.ceo-note-banner{position:relative;background:#fffbe6;border:2px solid #e6c84a;border-left:5px solid var(--gold);border-radius:4px;padding:14px 40px 14px 16px;margin-bottom:20px}
+.ceo-note-label{font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--gold);font-weight:500;margin-bottom:5px}
+.ceo-note-text{font-size:14px;color:var(--ink);line-height:1.55}
+.ceo-note-dismiss{position:absolute;top:10px;right:12px;background:none;border:none;cursor:pointer;font-size:16px;color:var(--ink4);line-height:1;padding:2px 4px;border-radius:3px}
+.ceo-note-dismiss:hover{color:var(--ink);background:var(--surface)}
+
+/* ── DEV FOCUS BANNER ── */
+.dev-focus-banner{background:var(--blue-light);border:1px solid #7aabe0;border-left:4px solid var(--blue);border-radius:4px;padding:12px 16px;margin-bottom:20px}
+.dev-focus-label{font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--blue);font-weight:500;margin-bottom:4px}
+.dev-focus-text{font-size:14px;color:var(--ink2)}
+
+/* ── CEO DASHBOARD STYLES ── */
 .dash-top{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:14px}
 .dash-h{font-family:'Playfair Display',serif;font-size:24px;font-weight:700;color:var(--ink)}
 .dash-sub{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4);margin-top:3px}
-.dash-tabs{display:flex;border-bottom:2px solid var(--border);margin-bottom:24px}
-.tab{padding:10px 20px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-family:'IBM Plex Mono',monospace;cursor:pointer;border:none;background:transparent;color:var(--ink4);border-bottom:3px solid transparent;transition:all .15s;margin-bottom:-2px}
+.dash-tabs{display:flex;border-bottom:2px solid var(--border);margin-bottom:24px;overflow-x:auto}
+.tab{padding:10px 20px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-family:'IBM Plex Mono',monospace;cursor:pointer;border:none;background:transparent;color:var(--ink4);border-bottom:3px solid transparent;transition:all .15s;margin-bottom:-2px;white-space:nowrap}
 .tab.on{color:var(--accent);border-bottom-color:var(--accent)}
 
 .week-selector{display:flex;align-items:center;gap:10px;margin-bottom:24px;padding:12px 16px;background:var(--surface);border:1px solid var(--border);border-radius:4px}
@@ -683,6 +914,7 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .badge-g{background:#ceebc3;color:#1a4a0e}
 .badge-r{background:#fdd8d8;color:#8a1a1a}
 .badge-a{background:var(--gold-light);color:var(--gold)}
+.badge-overdue{background:#fdd8d8;color:#8a1a1a;font-weight:700}
 
 .mgr-card{background:#fff;border:2px solid var(--border);border-radius:6px;margin-bottom:18px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.04)}
 .mgr-head{padding:16px 22px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
@@ -698,6 +930,7 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .r-block{margin-bottom:15px;padding-bottom:15px;border-bottom:1px solid var(--surface)}
 .r-block:last-child{border-bottom:none;margin-bottom:0;padding-bottom:0}
 .r-lbl{font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink4);margin-bottom:5px}
+.r-q{font-size:12px;color:var(--ink3);margin-bottom:5px;font-style:italic;line-height:1.45}
 .r-text{font-size:14px;color:var(--ink2);line-height:1.65}
 
 .flag{border-left:4px solid var(--gold);background:var(--gold-light);padding:12px 16px;margin-bottom:10px;border-radius:0 4px 4px 0}
@@ -725,6 +958,41 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 
 .cohort-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
 
+/* ── CEO OPEN ITEMS PANEL ── */
+.ceo-oi-card{background:#fff;border:2px solid var(--border);border-radius:6px;margin-bottom:16px;overflow:hidden}
+.ceo-oi-head{padding:14px 18px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.ceo-oi-name{font-family:'Playfair Display',serif;font-size:16px;font-weight:700;color:#fff}
+.ceo-oi-role{font-family:'IBM Plex Mono',monospace;font-size:9px;color:rgba(255,255,255,.65);margin-top:1px}
+.ceo-oi-body{padding:16px 18px}
+.ceo-oi-row{display:flex;align-items:center;gap:10px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:4px;margin-bottom:5px}
+.ceo-oi-row.overdue-ceo{border-left:4px solid var(--warn);background:var(--warn-light)}
+.ceo-oi-row.overdue-mgr{border-left:4px solid var(--gold);background:var(--gold-light)}
+.ceo-oi-row.completed{opacity:.5}
+.ceo-oi-text{flex:1;font-size:13px;font-weight:600;color:var(--ink)}
+.ceo-oi-text.done-text{text-decoration:line-through;color:var(--ink4);font-weight:400}
+.ceo-oi-meta{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--ink4);white-space:nowrap}
+.ceo-oi-del{background:none;border:none;cursor:pointer;color:var(--ink4);font-size:13px;padding:2px 5px;border-radius:2px;line-height:1}
+.ceo-oi-del:hover{color:var(--warn);background:var(--warn-light)}
+
+/* ── CEO NOTE EDITOR ── */
+.ceo-note-editor{margin-top:14px;border-top:1px solid var(--border);padding-top:14px}
+.ceo-note-editor-label{font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink4);margin-bottom:8px}
+.ceo-note-input{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:4px;font-family:'Source Sans 3',sans-serif;font-size:13px;color:var(--ink);background:#fff;outline:none;resize:none;min-height:60px;line-height:1.5}
+.ceo-note-input:focus{border-color:var(--accent)}
+.ceo-note-save{margin-top:6px;padding:7px 16px;background:var(--accent);color:#fff;border:none;border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:10px;cursor:pointer;text-transform:uppercase;letter-spacing:.06em}
+.ceo-note-save:hover{background:var(--accent-hover)}
+.ceo-note-saved{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--green);margin-left:8px}
+
+/* ── DEV FOCUS EDITOR (CEO) ── */
+.dev-focus-editor{margin-top:10px}
+.dev-focus-input{width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:4px;font-family:'Source Sans 3',sans-serif;font-size:13px;color:var(--ink);background:#fff;outline:none;line-height:1.5}
+.dev-focus-input:focus{border-color:var(--blue)}
+.dev-focus-save{margin-top:6px;padding:7px 16px;background:var(--blue);color:#fff;border:none;border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:10px;cursor:pointer;text-transform:uppercase;letter-spacing:.06em}
+
+.not-brief-day{background:var(--surface);border:2px solid var(--border);border-radius:6px;padding:32px;text-align:center;margin-bottom:24px}
+.not-brief-day-h{font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);margin-bottom:8px}
+.not-brief-day-p{font-size:14px;color:var(--ink3);line-height:1.55}
+
 @media(max-width:620px){
   .kpi-grid{grid-template-columns:1fr 1fr}
   .cohort-grid{grid-template-columns:1fr 1fr}
@@ -735,6 +1003,8 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
   .week-selector{flex-direction:column;align-items:flex-start}
   .dash-tabs{overflow-x:auto}
   .tab{padding:10px 14px;white-space:nowrap}
+  .oi-add-row{flex-direction:column}
+  .oi-add-row input{min-width:unset;width:100%}
 }
 `;
 
@@ -780,6 +1050,176 @@ function Field({ q, value, onChange }) {
   );
 }
 
+// ── OPEN ITEMS LIST (manager view) ────────────────────────────────────────────
+function OpenItemsList({ managerId, mgrLabel, onDone }) {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [newText, setNewText] = useState("");
+  const [newDue, setNewDue] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addErr, setAddErr] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [ceoNote, setCeoNote] = useState(null);
+
+  useEffect(() => {
+    (async () => {
+      const [its, note] = await Promise.all([getOpenItems(managerId), getCEONote(managerId)]);
+      setItems(its);
+      if (note && note.note_text && !note.dismissed) setCeoNote(note);
+      setLoading(false);
+    })();
+  }, [managerId]);
+
+  const handleCheck = async (item) => {
+    if (item.completed) {
+      await uncompleteOpenItem(item.id);
+      setItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: false, completed_at: null } : i));
+    } else {
+      await completeOpenItem(item.id);
+      setItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: true, completed_at: new Date().toISOString() } : i));
+    }
+  };
+
+  const handleAdd = async () => {
+    if (!newText.trim()) { setAddErr("Enter a task."); return; }
+    if (!newDue) { setAddErr("Set a due date."); return; }
+    setAdding(true); setAddErr("");
+    const item = await addOpenItem(managerId, newText.trim(), newDue, managerId);
+    if (item) { setItems(prev => [...prev, item]); setNewText(""); setNewDue(""); }
+    setAdding(false);
+  };
+
+  const handleDismissNote = async () => {
+    await dismissCEONote(managerId);
+    setCeoNote(null);
+  };
+
+  if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
+
+  // Sort: overdue CEO first, then overdue manager, then by due date
+  const active = items.filter(i => !i.completed).sort((a, b) => {
+    const da = daysUntil(a.due_date); const db = daysUntil(b.due_date);
+    const aOverdueCeo = da !== null && da < 0 && a.added_by === "ceo";
+    const bOverdueCeo = db !== null && db < 0 && b.added_by === "ceo";
+    const aOverdueMgr = da !== null && da < 0 && a.added_by !== "ceo";
+    const bOverdueMgr = db !== null && db < 0 && b.added_by !== "ceo";
+    if (aOverdueCeo && !bOverdueCeo) return -1;
+    if (!aOverdueCeo && bOverdueCeo) return 1;
+    if (aOverdueMgr && !bOverdueMgr) return -1;
+    if (!aOverdueMgr && bOverdueMgr) return 1;
+    return (da ?? 999) - (db ?? 999);
+  });
+
+  const completed30 = items.filter(i => {
+    if (!i.completed || !i.completed_at) return false;
+    return new Date(i.completed_at) >= THIRTY_DAYS_AGO;
+  }).sort((a, b) => new Date(b.completed_at) - new Date(a.completed_at));
+
+  const DaysChip = ({ item }) => {
+    const d = daysUntil(item.due_date);
+    if (d === null) return null;
+    if (d < 0) return <span className="oi-chip chip-red">Overdue {Math.abs(d)}d</span>;
+    if (d === 0) return <span className="oi-chip chip-red">Due today</span>;
+    if (d <= 3) return <span className="oi-chip chip-gold">{d}d left</span>;
+    return <span className="oi-chip chip-green">{d}d left</span>;
+  };
+
+  const today = new Date().toISOString().split("T")[0];
+
+  return (
+    <div className="screen"><div className="wrap">
+      <div className="oi-screen">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+          <div>
+            <div className="oi-screen-title">{mgrLabel}</div>
+            <div className="oi-screen-sub">Open Items</div>
+          </div>
+          <button className="logout-form" onClick={onDone}>Done</button>
+        </div>
+
+        {ceoNote && (
+          <div className="ceo-note-banner">
+            <button className="ceo-note-dismiss" onClick={handleDismissNote} title="Dismiss">✕</button>
+            <div className="ceo-note-label">Note from Sven</div>
+            <div className="ceo-note-text">{ceoNote.note_text}</div>
+          </div>
+        )}
+
+        {active.length === 0 && (
+          <div style={{ textAlign: "center", padding: "20px 0", color: "var(--ink4)", fontSize: 14 }}>No open items. Add one below or check back after your next one-on-one.</div>
+        )}
+
+        <div className="oi-list">
+          {active.map(item => {
+            const d = daysUntil(item.due_date);
+            const isOverdueCeo = d !== null && d < 0 && item.added_by === "ceo";
+            const isOverdueMgr = d !== null && d < 0 && item.added_by !== "ceo";
+            return (
+              <div key={item.id} className={`oi-row${isOverdueCeo ? " overdue-ceo" : isOverdueMgr ? " overdue-mgr" : ""}`}>
+                <div className={`oi-check${item.completed ? " checked" : ""}`} onClick={() => handleCheck(item)}>
+                  {item.completed && "✓"}
+                </div>
+                <div className="oi-content">
+                  <div className={`oi-text${item.completed ? " done-text" : ""}`}>{item.item_text}</div>
+                  <div className="oi-meta">
+                    <span className="oi-by">{item.added_by === "ceo" ? "From Sven" : "Self"}</span>
+                    <DaysChip item={item} />
+                    {isOverdueCeo && <span className="oi-chip chip-red">Overdue</span>}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="oi-add-form">
+          <div className="oi-add-title">Add an item</div>
+          {addErr && <div style={{ color: "var(--warn)", fontSize: 12, marginBottom: 8 }}>{addErr}</div>}
+          <div className="oi-add-row">
+            <input
+              type="text"
+              placeholder="What needs to get done?"
+              value={newText}
+              onChange={e => { setNewText(e.target.value); setAddErr(""); }}
+              onKeyDown={e => e.key === "Enter" && handleAdd()}
+            />
+            <input
+              type="date"
+              value={newDue}
+              min={today}
+              onChange={e => { setNewDue(e.target.value); setAddErr(""); }}
+            />
+            <button className="oi-add-btn" onClick={handleAdd} disabled={adding}>
+              {adding ? "Adding..." : "Add"}
+            </button>
+          </div>
+        </div>
+
+        {completed30.length > 0 && (
+          <div>
+            <button className="oi-history-toggle" onClick={() => setHistoryOpen(o => !o)}>
+              <span>{historyOpen ? "▲" : "▼"}</span>
+              {historyOpen ? "Hide" : "Show"} completed ({completed30.length} in last 30 days)
+            </button>
+            {historyOpen && (
+              <div>
+                {completed30.map(item => (
+                  <div key={item.id} className="oi-history-item">
+                    <div className="oi-history-text">{item.item_text}</div>
+                    <div className="oi-history-date">
+                      {new Date(item.completed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div></div>
+  );
+}
+
 // ── LOGIN ─────────────────────────────────────────────────────────────────────
 function Login({ onLogin }) {
   const [who, setWho] = useState("");
@@ -796,7 +1236,7 @@ function Login({ onLogin }) {
       <div className="login-card">
         <div className="login-eyebrow">Biggers Market</div>
         <div className="login-h1">Weekly Manager Brief</div>
-        <div className="login-sub">Select your name and enter your PIN. Fill this out every Monday morning using the prior year benchmark dates shown in each field as your reference point.</div>
+        <div className="login-sub">Select your name and enter your PIN. Fill this out Sunday or Monday using the prior year benchmark dates shown in each field as your reference point.</div>
         {err && <div className="err">{err}</div>}
         <div className="field">
           <label className="field-label">Your Name</label>
@@ -827,29 +1267,62 @@ function ManagerForm({ id, onLogout }) {
   const mgr = MANAGERS[id];
   const qs = QUESTIONS[id];
   const steps = ["Benchmark", "Performance", "Leadership", "Confidence"];
+  const [phase, setPhase] = useState("openitems"); // openitems | brief | done
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState({});
   const [conf, setConf] = useState(null);
-  const [openItems, setOI] = useState([]);
-  const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [alreadySubmitted, setAlreadySubmitted] = useState(false);
+  const [devFocus, setDevFocus] = useState(null);
   const showMonthly = qs.monthly && isFirstMonday();
+  const briefAllowed = isBriefDay();
 
   useEffect(() => {
     (async () => {
-      const ex = await getSub(id, WEEK_KEY());
-      if (ex) { setDone(true); setLoading(false); return; }
-      const items = await getPriorFlags(id);
-      setOI(items); setLoading(false);
+      const [ex, focus] = await Promise.all([getSub(id, WEEK_KEY()), getDevFocus(id)]);
+      if (ex) setAlreadySubmitted(true);
+      if (focus) setDevFocus(focus.focus_text);
+      setLoading(false);
     })();
   }, [id]);
 
   const set = (k, v) => setAnswers(p => ({ ...p, [k]: v }));
-  const submit = async () => { await saveSub(id, { ...answers, confidence: conf }); setDone(true); };
+  const submit = async () => { await saveSub(id, { ...answers, confidence: conf }); setPhase("done"); };
 
   if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
 
-  if (done) return (
+  // Always show open items first
+  if (phase === "openitems") {
+    return (
+      <div>
+        {devFocus && (
+          <div style={{ maxWidth: 600, margin: "0 auto", padding: "20px 20px 0" }}>
+            <div className="dev-focus-banner">
+              <div className="dev-focus-label">Your Development Focus</div>
+              <div className="dev-focus-text">{devFocus}</div>
+            </div>
+          </div>
+        )}
+        <OpenItemsList
+          managerId={id}
+          mgrLabel={mgr.label}
+          onDone={() => {
+            if (briefAllowed && !alreadySubmitted) setPhase("brief");
+            else onLogout();
+          }}
+        />
+        {briefAllowed && !alreadySubmitted && (
+          <div style={{ maxWidth: 600, margin: "0 auto", padding: "0 20px 20px" }}>
+            <button className="btn" style={{ marginTop: 12 }} onClick={() => setPhase("brief")}>
+              Continue to Weekly Brief →
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (phase === "done") return (
     <div className="screen screen-center"><div className="wrap">
       <div className="done-card">
         <div className="done-icon">✓</div>
@@ -872,19 +1345,6 @@ function ManagerForm({ id, onLogout }) {
           <button className="logout-form" onClick={onLogout}>Sign out</button>
         </div>
       </div>
-
-      {openItems.length > 0 && (
-        <div className="oi-banner">
-          <div className="oi-title">⚠ Open Items — Address These Before Submitting</div>
-          {openItems.map((it, i) => (
-            <div key={i} className="oi-item">
-              <div className="oi-text">{it.text}</div>
-              <div className="oi-meta">Flagged {it.weeksAgo} week{it.weeksAgo > 1 ? "s" : ""} ago · {it.week}</div>
-            </div>
-          ))}
-          <div className="oi-note">Update the status of each issue in your obstacle field below.</div>
-        </div>
-      )}
 
       <div className="step-bar">
         {steps.map((s, i) => (
@@ -923,8 +1383,18 @@ function ManagerForm({ id, onLogout }) {
             <div className="sec-head">
               <div className="sec-num">2</div>
               <div>
+                <div className="sec-title">Ongoing Issues</div>
+                <div className="sec-desc">What carried over from last week that affects this week.</div>
+              </div>
+            </div>
+            <Field q={ONGOING_ISSUES_Q} value={answers[ONGOING_ISSUES_Q.id]} onChange={set} />
+          </div>
+          <div className="sec">
+            <div className="sec-head">
+              <div className="sec-num">3</div>
+              <div>
                 <div className="sec-title">Performance & Plan</div>
-                <div className="sec-desc">What you expect this week, what you will do about it, and where the risks are. Expand examples under each question.</div>
+                <div className="sec-desc">What you expect this week, what you will do about it, and where the risks are.</div>
               </div>
             </div>
             {qs.narrative.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
@@ -949,7 +1419,7 @@ function ManagerForm({ id, onLogout }) {
         <div>
           <div className="sec">
             <div className="sec-head">
-              <div className="sec-num">3</div>
+              <div className="sec-num">4</div>
               <div>
                 <div className="sec-title">Leadership & People</div>
                 <div className="sec-desc">These questions separate managers from operators. Be specific and honest.</div>
@@ -968,7 +1438,7 @@ function ManagerForm({ id, onLogout }) {
         <div>
           <div className="sec">
             <div className="sec-head">
-              <div className="sec-num">4</div>
+              <div className="sec-num">5</div>
               <div>
                 <div className="sec-title">Confidence This Week</div>
                 <div className="sec-desc">How confident are you in your plan? This is not a performance grade. It tells the CEO where you may need support.</div>
@@ -996,6 +1466,20 @@ function ManagerForm({ id, onLogout }) {
   );
 }
 
+// ── ALL QUESTIONS FLAT MAP (for CEO review with question labels) ───────────────
+const ALL_Q_LABELS = (() => {
+  const map = {};
+  // Universal
+  [ONGOING_ISSUES_Q, ...LEADERSHIP, ...ASHLEY_LEADERSHIP].forEach(q => { map[q.id] = q.label; });
+  // Per-manager
+  Object.values(QUESTIONS).forEach(qs => {
+    [...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])].forEach(q => {
+      map[q.id] = q.label;
+    });
+  });
+  return map;
+})();
+
 // ── CEO DASHBOARD ─────────────────────────────────────────────────────────────
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
@@ -1006,6 +1490,19 @@ function Dashboard({ onLogout }) {
   const [selectedWeekLabel, setSelectedWeekLabel] = useState(WEEK_OPTIONS[0].label);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  // Open items state per manager
+  const [allOpenItems, setAllOpenItems] = useState({});
+  const [oiLoading, setOILoading] = useState(true);
+  // New item form state per manager
+  const [newItemText, setNewItemText] = useState({});
+  const [newItemDue, setNewItemDue] = useState({});
+  const [newItemErr, setNewItemErr] = useState({});
+  // CEO note state per manager
+  const [ceoNotes, setCeoNotes] = useState({});
+  const [noteSaved, setNoteSaved] = useState({});
+  // Dev focus state per manager
+  const [devFocuses, setDevFocuses] = useState({});
+  const [focusSaved, setFocusSaved] = useState({});
 
   const loadSubs = async (weekKey) => {
     setLoading(true);
@@ -1014,7 +1511,34 @@ function Dashboard({ onLogout }) {
     setLoading(false);
   };
 
+  const loadOpenItems = async () => {
+    setOILoading(true);
+    const result = {};
+    for (const id of Object.keys(MANAGERS)) result[id] = await getOpenItems(id);
+    setAllOpenItems(result);
+    setOILoading(false);
+  };
+
+  const loadCEONotes = async () => {
+    const result = {};
+    for (const id of Object.keys(MANAGERS)) {
+      const n = await getCEONote(id);
+      result[id] = n ? (n.note_text || "") : "";
+    }
+    setCeoNotes(result);
+  };
+
+  const loadDevFocuses = async () => {
+    const result = {};
+    for (const id of Object.keys(MANAGERS)) {
+      const f = await getDevFocus(id);
+      result[id] = f ? (f.focus_text || "") : "";
+    }
+    setDevFocuses(result);
+  };
+
   useEffect(() => { loadSubs(selectedWeek); }, [selectedWeek]);
+  useEffect(() => { loadOpenItems(); loadCEONotes(); loadDevFocuses(); }, []);
 
   const handleWeekChange = (e) => {
     const opt = WEEK_OPTIONS.find(w => w.key === e.target.value);
@@ -1024,16 +1548,52 @@ function Dashboard({ onLogout }) {
 
   const handleDelete = async (id) => {
     setDeleting(true);
-    const { error } = await supabase
-      .from("submissions")
-      .delete()
-      .eq("manager_id", id)
-      .eq("week_key", selectedWeek);
-    if (!error) {
-      setSubs(prev => { const next = { ...prev }; delete next[id]; return next; });
-    }
+    const { error } = await supabase.from("submissions").delete().eq("manager_id", id).eq("week_key", selectedWeek);
+    if (!error) setSubs(prev => { const next = { ...prev }; delete next[id]; return next; });
     setDeleteTarget(null);
     setDeleting(false);
+  };
+
+  const handleAddOI = async (managerId) => {
+    const text = (newItemText[managerId] || "").trim();
+    const due = newItemDue[managerId] || "";
+    if (!text) { setNewItemErr(p => ({ ...p, [managerId]: "Enter a task." })); return; }
+    if (!due) { setNewItemErr(p => ({ ...p, [managerId]: "Set a due date." })); return; }
+    const item = await addOpenItem(managerId, text, due, "ceo");
+    if (item) {
+      setAllOpenItems(prev => ({ ...prev, [managerId]: [...(prev[managerId] || []), item] }));
+      setNewItemText(p => ({ ...p, [managerId]: "" }));
+      setNewItemDue(p => ({ ...p, [managerId]: "" }));
+      setNewItemErr(p => ({ ...p, [managerId]: "" }));
+    }
+  };
+
+  const handleDeleteOI = async (managerId, itemId) => {
+    await deleteOpenItem(itemId);
+    setAllOpenItems(prev => ({ ...prev, [managerId]: prev[managerId].filter(i => i.id !== itemId) }));
+  };
+
+  const handleToggleOI = async (managerId, item) => {
+    if (item.completed) {
+      await uncompleteOpenItem(item.id);
+      setAllOpenItems(prev => ({ ...prev, [managerId]: prev[managerId].map(i => i.id === item.id ? { ...i, completed: false, completed_at: null } : i) }));
+    } else {
+      await completeOpenItem(item.id);
+      setAllOpenItems(prev => ({ ...prev, [managerId]: prev[managerId].map(i => i.id === item.id ? { ...i, completed: true, completed_at: new Date().toISOString() } : i) }));
+    }
+  };
+
+  const handleSaveCEONote = async (managerId) => {
+    const text = ceoNotes[managerId] || "";
+    await supabase.from("ceo_notes").upsert({ manager_id: managerId, note_text: text, dismissed: false, updated_at: new Date().toISOString() }, { onConflict: "manager_id" });
+    setNoteSaved(p => ({ ...p, [managerId]: true }));
+    setTimeout(() => setNoteSaved(p => ({ ...p, [managerId]: false })), 2000);
+  };
+
+  const handleSaveDevFocus = async (managerId) => {
+    await saveDevFocus(managerId, devFocuses[managerId] || "");
+    setFocusSaved(p => ({ ...p, [managerId]: true }));
+    setTimeout(() => setFocusSaved(p => ({ ...p, [managerId]: false })), 2000);
   };
 
   const submitted = Object.keys(MANAGERS).filter(id => subs[id]);
@@ -1046,9 +1606,21 @@ function Dashboard({ onLogout }) {
     return <div className="pips">{[1,2,3,4,5].map(n => <div key={n} className={`pip${n <= val ? " on" : ""}`} />)}<span style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: "var(--ink4)", marginLeft: 6 }}>{val}/5</span></div>;
   }
 
+  // MgrCard with question labels shown
   function MgrCard({ id }) {
     const s = subs[id]; const m = MANAGERS[id];
+    const qs = QUESTIONS[id];
     const priorities = (s?.priorities || "").split("\n").filter(Boolean);
+
+    // Build ordered answer list from the manager's actual question structure
+    const allQs = [
+      ONGOING_ISSUES_Q,
+      ...(qs.kpis || []),
+      ...(qs.narrative || []),
+      ...(qs.monthly || []),
+      ...(qs.leadership || []),
+    ];
+
     return (
       <div className="mgr-card">
         <div className="mgr-head" style={{ background: m.color }}>
@@ -1065,6 +1637,7 @@ function Dashboard({ onLogout }) {
           <div className="no-sub">No brief submitted for {selectedWeek}. Follow up with {m.label.split(" ")[0]}.</div>
         ) : (
           <div className="mgr-body">
+            {/* KPI grid */}
             <div className="kpi-grid">
               {[
                 ["ly_sales","LY Sales","$"],["ly_bar_sales","LY Bar Sales","$"],["ly_kitchen_sales","LY Kitchen Sales","$"],
@@ -1083,6 +1656,7 @@ function Dashboard({ onLogout }) {
               ) : null)}
             </div>
 
+            {/* Monthly cohort */}
             {(s.cohort_first_time || s.cohort_loyalists) && (
               <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
                 <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Monthly Customer Cohort</div>
@@ -1096,31 +1670,21 @@ function Dashboard({ onLogout }) {
               </div>
             )}
 
-            {[
-              ["week_outlook","Week Outlook and Target"],["floor_focus","Floor Focus"],
-              ["basket_strategy","Basket Strategy"],["bar_performance","Bar Performance"],
-              ["market_cross_traffic","Market Cross-Traffic"],
-              ["market_floor_connection","Kitchen to Market Connection"],
-              ["waste_spoilage","Waste and Spoilage"],["revenue_per_event","Revenue Per Event"],
-              ["email1_plan","Email 1 Plan"],["email2_plan","Email 2 Plan"],
-              ["box_experience","Box Experience This Week"],["box_idea","Box Experience Idea"],
-              ["retention_action","Retention Action"],["fulfillment_issues","Fulfillment Issues"],
-              ["content_outcome","Content to Business Outcome"],["content_killed","Content Killed and Why"],
-              ["five_test","Five-Test Evaluation"],["list_growth_action","List Growth Action"],
-              ["andrew_lane","Andrew Lane Update"],["ashley_collab","Ashley Collaboration"],
-              ["team_coaching","Team Coaching"],["team_ready","Who Is Ready to Grow"],
-              ["standard_slip","Standard Slip"],["self_development","Self Development"],
-              ["customer_intelligence","Customer Intelligence"],["least_confident","Least Confident Decision"],
-            ].map(([key, lbl]) => s[key] ? (
-              <div key={key} className="r-block">
-                <div className="r-lbl">{lbl}</div>
-                <div className="r-text">{s[key]}</div>
+            {/* All answers with question label */}
+            {allQs.filter(q => q.type !== "number" && q.type !== "text" && s[q.id]).map(q => (
+              <div key={q.id} className="r-block">
+                <div className="r-q">{q.label}</div>
+                {q.type === "select" ? (
+                  <div className="r-text" style={{ fontWeight: 600 }}>{s[q.id]}</div>
+                ) : (
+                  <div className="r-text">{s[q.id]}</div>
+                )}
               </div>
-            ) : null)}
+            ))}
 
             {priorities.length > 0 && (
               <div className="r-block">
-                <div className="r-lbl">Priorities This Week</div>
+                <div className="r-q">Top 3 priorities this week. Each must be specific, owned by someone, and have a clear completion point.</div>
                 <ul className="prio-list">{priorities.map((p, i) => <li key={i}><span className="prio-n">{i + 1}.</span><span>{p}</span></li>)}</ul>
               </div>
             )}
@@ -1131,18 +1695,165 @@ function Dashboard({ onLogout }) {
             {s.escalation && s.escalation.toLowerCase() !== "none" && (
               <div className="flag flag-warn"><div className="flag-lbl">Ownership Decision Required</div><div className="flag-text">{s.escalation}</div></div>
             )}
+
+            {/* CEO note prompt after brief review */}
+            <div className="ceo-note-editor">
+              <div className="ceo-note-editor-label">Note to {m.label.split(" ")[0]}</div>
+              <textarea
+                className="ceo-note-input"
+                placeholder={`Leave a note for ${m.label.split(" ")[0]} after reviewing their brief. They'll see it when they next open the app.`}
+                value={ceoNotes[id] || ""}
+                onChange={e => setCeoNotes(p => ({ ...p, [id]: e.target.value }))}
+              />
+              <div style={{ display: "flex", alignItems: "center" }}>
+                <button className="ceo-note-save" onClick={() => handleSaveCEONote(id)}>Save Note</button>
+                {noteSaved[id] && <span className="ceo-note-saved">✓ Saved</span>}
+              </div>
+            </div>
           </div>
         )}
       </div>
     );
   }
 
-  if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading submissions...</p></div></div>;
+  // CEO Open Items Panel per manager
+  function OIManagerCard({ id }) {
+    const m = MANAGERS[id];
+    const items = allOpenItems[id] || [];
+    const today = new Date().toISOString().split("T")[0];
+    const [historyOpen, setHistoryOpen] = useState(false);
+
+    const active = [...items].filter(i => !i.completed).sort((a, b) => {
+      const da = daysUntil(a.due_date); const db = daysUntil(b.due_date);
+      const aOverdueCeo = da !== null && da < 0 && a.added_by === "ceo";
+      const bOverdueCeo = db !== null && db < 0 && b.added_by === "ceo";
+      const aOverdueMgr = da !== null && da < 0 && a.added_by !== "ceo";
+      const bOverdueMgr = db !== null && db < 0 && b.added_by !== "ceo";
+      if (aOverdueCeo && !bOverdueCeo) return -1;
+      if (!aOverdueCeo && bOverdueCeo) return 1;
+      if (aOverdueMgr && !bOverdueMgr) return -1;
+      if (!aOverdueMgr && bOverdueMgr) return 1;
+      return (da ?? 999) - (db ?? 999);
+    });
+
+    const completed30 = items.filter(i => {
+      if (!i.completed || !i.completed_at) return false;
+      return new Date(i.completed_at) >= THIRTY_DAYS_AGO;
+    });
+
+    const DaysChip = ({ item }) => {
+      const d = daysUntil(item.due_date);
+      if (d === null) return null;
+      if (d < 0) return <span className="oi-chip chip-red">Overdue {Math.abs(d)}d</span>;
+      if (d === 0) return <span className="oi-chip chip-red">Due today</span>;
+      if (d <= 3) return <span className="oi-chip chip-gold">{d}d left</span>;
+      return <span className="oi-chip chip-green">{d}d left</span>;
+    };
+
+    return (
+      <div className="ceo-oi-card">
+        <div className="ceo-oi-head" style={{ background: m.color }}>
+          <div>
+            <div className="ceo-oi-name">{m.label}</div>
+            <div className="ceo-oi-role">{m.role}</div>
+          </div>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            {active.filter(i => daysUntil(i.due_date) !== null && daysUntil(i.due_date) < 0).length > 0 && (
+              <span className="badge badge-overdue">
+                {active.filter(i => daysUntil(i.due_date) !== null && daysUntil(i.due_date) < 0).length} Overdue
+              </span>
+            )}
+            <span className="badge" style={{ background: "rgba(255,255,255,.2)", color: "#fff" }}>{active.length} open</span>
+          </div>
+        </div>
+        <div className="ceo-oi-body">
+          {active.length === 0 && <div style={{ color: "var(--ink4)", fontSize: 13, marginBottom: 12 }}>No open items.</div>}
+          {active.map(item => {
+            const d = daysUntil(item.due_date);
+            const isOverdueCeo = d !== null && d < 0 && item.added_by === "ceo";
+            const isOverdueMgr = d !== null && d < 0 && item.added_by !== "ceo";
+            return (
+              <div key={item.id} className={`ceo-oi-row${isOverdueCeo ? " overdue-ceo" : isOverdueMgr ? " overdue-mgr" : ""}`}>
+                <div className={`oi-check${item.completed ? " checked" : ""}`} onClick={() => handleToggleOI(id, item)} style={{ cursor: "pointer" }}>
+                  {item.completed && "✓"}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="ceo-oi-text">{item.item_text}</div>
+                  <div className="oi-meta" style={{ marginTop: 3 }}>
+                    <span className="oi-by">{item.added_by === "ceo" ? "You" : m.label.split(" ")[0]}</span>
+                    <DaysChip item={item} />
+                  </div>
+                </div>
+                <button className="ceo-oi-del" onClick={() => handleDeleteOI(id, item.id)} title="Remove">✕</button>
+              </div>
+            );
+          })}
+
+          {/* Add item form */}
+          {newItemErr[id] && <div style={{ color: "var(--warn)", fontSize: 11, marginBottom: 6 }}>{newItemErr[id]}</div>}
+          <div className="oi-add-row" style={{ marginTop: 10 }}>
+            <input
+              type="text"
+              placeholder="Add an open item..."
+              value={newItemText[id] || ""}
+              onChange={e => setNewItemText(p => ({ ...p, [id]: e.target.value }))}
+              onKeyDown={e => e.key === "Enter" && handleAddOI(id)}
+              style={{ flex: 1, minWidth: 140, padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", background: "#fff", outline: "none" }}
+            />
+            <input
+              type="date"
+              value={newItemDue[id] || ""}
+              min={today}
+              onChange={e => setNewItemDue(p => ({ ...p, [id]: e.target.value }))}
+              style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }}
+            />
+            <button className="oi-add-btn" onClick={() => handleAddOI(id)}>Add</button>
+          </div>
+
+          {/* Dev focus */}
+          <div className="dev-focus-editor" style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+            <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 6 }}>Development Focus</div>
+            <input
+              type="text"
+              className="dev-focus-input"
+              placeholder={`Current development priority for ${m.label.split(" ")[0]}...`}
+              value={devFocuses[id] || ""}
+              onChange={e => setDevFocuses(p => ({ ...p, [id]: e.target.value }))}
+            />
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+              <button className="dev-focus-save" onClick={() => handleSaveDevFocus(id)}>Save Focus</button>
+              {focusSaved[id] && <span style={{ fontFamily: "IBM Plex Mono", fontSize: 9, color: "var(--green)" }}>✓ Saved</span>}
+            </div>
+          </div>
+
+          {/* Completed history */}
+          {completed30.length > 0 && (
+            <div style={{ marginTop: 12 }}>
+              <button className="oi-history-toggle" onClick={() => setHistoryOpen(o => !o)}>
+                <span>{historyOpen ? "▲" : "▼"}</span>
+                {historyOpen ? "Hide" : "Show"} completed ({completed30.length} in 30 days)
+              </button>
+              {historyOpen && completed30.map(item => (
+                <div key={item.id} className="oi-history-item">
+                  <div className="oi-history-text">{item.item_text}</div>
+                  <div className="oi-history-date">
+                    {new Date(item.completed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (loading && oiLoading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
 
   return (
     <div className="screen"><div className="wrap-wide">
 
-      {/* ── DELETE CONFIRMATION MODAL ── */}
+      {/* Delete confirmation modal */}
       {deleteTarget && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
           <div style={{ background: "#fff", borderRadius: 6, padding: 32, maxWidth: 400, width: "100%", boxShadow: "0 8px 32px rgba(0,0,0,0.2)" }}>
@@ -1167,7 +1878,6 @@ function Dashboard({ onLogout }) {
         <button className="logout-hdr" onClick={onLogout}>Sign out</button>
       </div>
 
-      {/* ── WEEK SELECTOR ── */}
       <div className="week-selector">
         <span className="week-selector-label">Viewing week of</span>
         <select value={selectedWeek} onChange={handleWeekChange}>
@@ -1178,7 +1888,7 @@ function Dashboard({ onLogout }) {
       </div>
 
       <div className="dash-tabs">
-        {[["overview","Overview"],["flags","Flags & Escalations"],["managers","All Managers"],["manage","Manage"]].map(([k, l]) => (
+        {[["overview","Overview"],["openitems","Open Items"],["flags","Flags & Escalations"],["managers","All Managers"],["manage","Manage"]].map(([k, l]) => (
           <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1228,6 +1938,16 @@ function Dashboard({ onLogout }) {
           )}
 
           {allFlags.length === 0 && allEsc.length === 0 && <div className="empty">No flags or escalations this week.</div>}
+        </div>
+      )}
+
+      {tab === "openitems" && (
+        <div>
+          {oiLoading ? (
+            <div className="empty">Loading open items...</div>
+          ) : (
+            Object.keys(MANAGERS).map(id => <OIManagerCard key={id} id={id} />)
+          )}
         </div>
       )}
 
