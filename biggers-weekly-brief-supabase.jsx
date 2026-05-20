@@ -217,6 +217,16 @@ async function getAllForWeek(weekKey) {
   return out;
 }
 
+async function getAllSubsForManager(managerId) {
+  const { data, error } = await supabase
+    .from("submissions")
+    .select("id, week_key, data, created_at")
+    .eq("manager_id", managerId)
+    .order("week_key", { ascending: false });
+  if (error) return [];
+  return data || [];
+}
+
 // ── UNIVERSAL LEADERSHIP QUESTIONS ───────────────────────────────────────────
 const LEADERSHIP = [
   {
@@ -993,6 +1003,25 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .not-brief-day-h{font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);margin-bottom:8px}
 .not-brief-day-p{font-size:14px;color:var(--ink3);line-height:1.55}
 
+/* ── MANAGE TAB COLLAPSIBLE ── */
+.mgr-collapse{border:1px solid var(--border);border-radius:6px;margin-bottom:10px;overflow:hidden}
+.mgr-collapse-head{display:flex;align-items:center;justify-content:space-between;padding:13px 16px;background:var(--surface);cursor:pointer;user-select:none}
+.mgr-collapse-name{font-family:'IBM Plex Mono',monospace;font-size:12px;font-weight:600;color:var(--ink);text-transform:uppercase;letter-spacing:.06em}
+.mgr-collapse-count{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4)}
+.mgr-collapse-body{background:#fff;border-top:1px solid var(--border)}
+.sub-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--border)}
+.sub-row:last-child{border-bottom:none}
+.sub-week{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink2);flex:1}
+.sub-row-btn{padding:5px 12px;font-family:'IBM Plex Mono',monospace;font-size:10px;border-radius:3px;border:1px solid var(--border);background:#fff;cursor:pointer;color:var(--ink2);text-transform:uppercase;letter-spacing:.05em}
+.sub-row-btn:hover{border-color:var(--ink3);color:var(--ink)}
+.sub-row-del{color:var(--warn);border-color:var(--warn)}
+/* ── SUB MODAL ── */
+.sub-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:200;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto}
+.sub-modal{background:#fff;border-radius:8px;width:100%;max-width:680px;padding:28px;position:relative}
+.sub-modal-close{position:absolute;top:14px;right:16px;background:none;border:none;font-size:18px;cursor:pointer;color:var(--ink4);line-height:1}
+.sub-modal-title{font-family:'Playfair Display',serif;font-size:20px;font-weight:700;color:var(--ink);margin-bottom:4px}
+.sub-modal-sub{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4);text-transform:uppercase;letter-spacing:.08em;margin-bottom:20px}
+
 @media(max-width:620px){
   .kpi-grid{grid-template-columns:1fr 1fr}
   .cohort-grid{grid-template-columns:1fr 1fr}
@@ -1132,7 +1161,7 @@ function OpenItemsList({ managerId, mgrLabel, onDone }) {
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
           <div>
             <div className="oi-screen-title">{mgrLabel}</div>
-            <div className="oi-screen-sub">Open Items</div>
+            <div className="oi-screen-sub">Action Items / Tasks</div>
           </div>
           <button className="logout-form" onClick={onDone}>Done</button>
         </div>
@@ -1178,17 +1207,20 @@ function OpenItemsList({ managerId, mgrLabel, onDone }) {
           <div className="oi-add-row">
             <input
               type="text"
-              placeholder="What needs to get done?"
+              placeholder="Enter an action item or task"
               value={newText}
               onChange={e => { setNewText(e.target.value); setAddErr(""); }}
               onKeyDown={e => e.key === "Enter" && handleAdd()}
             />
-            <input
-              type="date"
-              value={newDue}
-              min={today}
-              onChange={e => { setNewDue(e.target.value); setAddErr(""); }}
-            />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Due Date</label>
+              <input
+                type="date"
+                value={newDue}
+                min={today}
+                onChange={e => { setNewDue(e.target.value); setAddErr(""); }}
+              />
+            </div>
             <button className="oi-add-btn" onClick={handleAdd} disabled={adding}>
               {adding ? "Adding..." : "Add"}
             </button>
@@ -1480,6 +1512,171 @@ const ALL_Q_LABELS = (() => {
   return map;
 })();
 
+// ── CEO OPEN ITEMS CARD (module level to prevent re-mount glitch) ─────────────
+function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemDue, setNewItemDue, newItemErr, devFocuses, setDevFocuses, focusSaved, handleToggleOI, handleDeleteOI, handleAddOI, handleSaveDevFocus }) {
+  const m = MANAGERS[id];
+  const items = allOpenItems[id] || [];
+  const today = new Date().toISOString().split("T")[0];
+  const [historyOpen, setHistoryOpen] = useState(false);
+
+  const active = [...items].filter(i => !i.completed).sort((a, b) => {
+    const da = daysUntil(a.due_date); const db = daysUntil(b.due_date);
+    const aOverdueCeo = da !== null && da < 0 && a.added_by === "ceo";
+    const bOverdueCeo = db !== null && db < 0 && b.added_by === "ceo";
+    const aOverdueMgr = da !== null && da < 0 && a.added_by !== "ceo";
+    const bOverdueMgr = db !== null && db < 0 && b.added_by !== "ceo";
+    if (aOverdueCeo && !bOverdueCeo) return -1;
+    if (!aOverdueCeo && bOverdueCeo) return 1;
+    if (aOverdueMgr && !bOverdueMgr) return -1;
+    if (!aOverdueMgr && bOverdueMgr) return 1;
+    return (da ?? 999) - (db ?? 999);
+  });
+
+  const completed30 = items.filter(i => {
+    if (!i.completed || !i.completed_at) return false;
+    return new Date(i.completed_at) >= THIRTY_DAYS_AGO;
+  });
+
+  const DaysChip = ({ item }) => {
+    const d = daysUntil(item.due_date);
+    if (d === null) return null;
+    if (d < 0) return <span className="oi-chip chip-red">Overdue {Math.abs(d)}d</span>;
+    if (d === 0) return <span className="oi-chip chip-red">Due today</span>;
+    if (d <= 3) return <span className="oi-chip chip-gold">{d}d left</span>;
+    return <span className="oi-chip chip-green">{d}d left</span>;
+  };
+
+  return (
+    <div className="ceo-oi-card">
+      <div className="ceo-oi-head" style={{ background: m.color }}>
+        <div>
+          <div className="ceo-oi-name">{m.label}</div>
+          <div className="ceo-oi-role">{m.role}</div>
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          {active.filter(i => daysUntil(i.due_date) !== null && daysUntil(i.due_date) < 0).length > 0 && (
+            <span className="badge badge-overdue">
+              {active.filter(i => daysUntil(i.due_date) !== null && daysUntil(i.due_date) < 0).length} Overdue
+            </span>
+          )}
+          <span className="badge" style={{ background: "rgba(255,255,255,.2)", color: "#fff" }}>{active.length} open</span>
+        </div>
+      </div>
+      <div className="ceo-oi-body">
+        {active.length === 0 && <div style={{ color: "var(--ink4)", fontSize: 13, marginBottom: 12 }}>No open items.</div>}
+        {active.map(item => {
+          const d = daysUntil(item.due_date);
+          const isOverdueCeo = d !== null && d < 0 && item.added_by === "ceo";
+          const isOverdueMgr = d !== null && d < 0 && item.added_by !== "ceo";
+          return (
+            <div key={item.id} className={`ceo-oi-row${isOverdueCeo ? " overdue-ceo" : isOverdueMgr ? " overdue-mgr" : ""}`}>
+              <div className={`oi-check${item.completed ? " checked" : ""}`} onClick={() => handleToggleOI(id, item)} style={{ cursor: "pointer" }}>
+                {item.completed && "✓"}
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="ceo-oi-text">{item.item_text}</div>
+                <div className="oi-meta" style={{ marginTop: 3 }}>
+                  <span className="oi-by">{item.added_by === "ceo" ? "You" : m.label.split(" ")[0]}</span>
+                  <DaysChip item={item} />
+                </div>
+              </div>
+              <button className="ceo-oi-del" onClick={() => handleDeleteOI(id, item.id)} title="Remove">✕</button>
+            </div>
+          );
+        })}
+
+        {newItemErr[id] && <div style={{ color: "var(--warn)", fontSize: 11, marginBottom: 6 }}>{newItemErr[id]}</div>}
+        <div className="oi-add-row" style={{ marginTop: 10 }}>
+          <input
+            type="text"
+            placeholder="Enter an action item or task"
+            value={newItemText[id] || ""}
+            onChange={e => setNewItemText(p => ({ ...p, [id]: e.target.value }))}
+            onKeyDown={e => e.key === "Enter" && handleAddOI(id)}
+            style={{ flex: 1, minWidth: 140, padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", background: "#fff", outline: "none" }}
+          />
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Due Date</label>
+            <input
+              type="date"
+              value={newItemDue[id] || ""}
+              min={today}
+              onChange={e => setNewItemDue(p => ({ ...p, [id]: e.target.value }))}
+              style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }}
+            />
+          </div>
+          <button className="oi-add-btn" onClick={() => handleAddOI(id)}>Add</button>
+        </div>
+
+        <div className="dev-focus-editor" style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
+          <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 6 }}>Development Focus</div>
+          <input
+            type="text"
+            className="dev-focus-input"
+            placeholder={`Current development priority for ${m.label.split(" ")[0]}...`}
+            value={devFocuses[id] || ""}
+            onChange={e => setDevFocuses(p => ({ ...p, [id]: e.target.value }))}
+          />
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+            <button className="dev-focus-save" onClick={() => handleSaveDevFocus(id)}>Save Focus</button>
+            {focusSaved[id] && <span style={{ fontFamily: "IBM Plex Mono", fontSize: 9, color: "var(--green)" }}>✓ Saved</span>}
+          </div>
+        </div>
+
+        {completed30.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <button className="oi-history-toggle" onClick={() => setHistoryOpen(o => !o)}>
+              <span>{historyOpen ? "▲" : "▼"}</span>
+              {historyOpen ? "Hide" : "Show"} completed ({completed30.length} in 30 days)
+            </button>
+            {historyOpen && completed30.map(item => (
+              <div key={item.id} className="oi-history-item">
+                <div className="oi-history-text">{item.item_text}</div>
+                <div className="oi-history-date">
+                  {new Date(item.completed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── SUB MODAL ─────────────────────────────────────────────────────────────────
+function SubModal({ sub, mgrLabel, onClose }) {
+  if (!sub) return null;
+  const d = sub.data || {};
+  const qs = QUESTIONS[sub.manager_id] || [];
+  const allQs = [...qs];
+  return (
+    <div className="sub-modal-backdrop" onClick={onClose}>
+      <div className="sub-modal" onClick={e => e.stopPropagation()}>
+        <button className="sub-modal-close" onClick={onClose}>✕</button>
+        <div className="sub-modal-title">{mgrLabel}</div>
+        <div className="sub-modal-sub">{sub.week_key}</div>
+        {allQs.map(q => {
+          const val = d[q.id];
+          if (!val) return null;
+          return (
+            <div key={q.id} style={{ marginBottom: 16 }}>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 4 }}>{q.label}</div>
+              <div style={{ fontSize: 14, color: "var(--ink2)", lineHeight: 1.55 }}>{val}</div>
+            </div>
+          );
+        })}
+        {d.confidence && (
+          <div style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 4 }}>Confidence</div>
+            <div style={{ fontSize: 14, color: "var(--ink2)" }}>{d.confidence}/5</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── CEO DASHBOARD ─────────────────────────────────────────────────────────────
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
@@ -1503,6 +1700,15 @@ function Dashboard({ onLogout }) {
   // Dev focus state per manager
   const [devFocuses, setDevFocuses] = useState({});
   const [focusSaved, setFocusSaved] = useState({});
+  // Dismissed flags/escalations in Overview
+  const [dismissedFlags, setDismissedFlags] = useState(new Set());
+  const [dismissedEsc, setDismissedEsc] = useState(new Set());
+  // Manage tab state
+  const [managerSubs, setManagerSubs] = useState({});
+  const [expandedMgr, setExpandedMgr] = useState(null);
+  const [viewSub, setViewSub] = useState(null);
+  const [manageDelTarget, setManageDelTarget] = useState(null);
+  const [manageDeleting, setManageDeleting] = useState(false);
 
   const loadSubs = async (weekKey) => {
     setLoading(true);
@@ -1538,7 +1744,25 @@ function Dashboard({ onLogout }) {
   };
 
   useEffect(() => { loadSubs(selectedWeek); }, [selectedWeek]);
-  useEffect(() => { loadOpenItems(); loadCEONotes(); loadDevFocuses(); }, []);
+  useEffect(() => { loadOpenItems(); loadCEONotes(); loadDevFocuses(); loadManagerSubs(); }, []);
+
+  const loadManagerSubs = async () => {
+    const result = {};
+    for (const id of Object.keys(MANAGERS)) {
+      result[id] = await getAllSubsForManager(id);
+    }
+    setManagerSubs(result);
+  };
+
+  const handleManageDelete = async (managerId, weekKey) => {
+    setManageDeleting(true);
+    const { error } = await supabase.from("submissions").delete().eq("manager_id", managerId).eq("week_key", weekKey);
+    if (!error) {
+      setManagerSubs(prev => ({ ...prev, [managerId]: (prev[managerId] || []).filter(s => s.week_key !== weekKey) }));
+    }
+    setManageDelTarget(null);
+    setManageDeleting(false);
+  };
 
   const handleWeekChange = (e) => {
     const opt = WEEK_OPTIONS.find(w => w.key === e.target.value);
@@ -1598,8 +1822,10 @@ function Dashboard({ onLogout }) {
 
   const submitted = Object.keys(MANAGERS).filter(id => subs[id]);
   const missing = Object.keys(MANAGERS).filter(id => !subs[id]);
-  const allFlags = Object.entries(subs).filter(([, s]) => s?.obstacle_followup === "Yes, needs CEO input" && s?.obstacle).map(([id, s]) => ({ id, mgr: MANAGERS[id].label, issue: s.obstacle }));
-  const allEsc = Object.entries(subs).filter(([, s]) => s?.escalation && s.escalation.toLowerCase() !== "none").map(([id, s]) => ({ id, mgr: MANAGERS[id].label, text: s.escalation }));
+  const allFlags = Object.entries(subs).filter(([id, s]) => s?.obstacle_followup === "Yes, needs CEO input" && s?.obstacle && !dismissedFlags.has(id)).map(([id, s]) => ({ id, mgr: MANAGERS[id].label, issue: s.obstacle }));
+  const allEsc = Object.entries(subs).filter(([id, s]) => s?.escalation && s.escalation.toLowerCase() !== "none" && !dismissedEsc.has(id)).map(([id, s]) => ({ id, mgr: MANAGERS[id].label, text: s.escalation }));
+  const dismissFlag = (id) => setDismissedFlags(prev => new Set([...prev, id]));
+  const dismissEsc = (id) => setDismissedEsc(prev => new Set([...prev, id]));
 
   function Pips({ val }) {
     if (!val) return <span style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: "var(--ink4)" }}>—</span>;
@@ -1716,138 +1942,6 @@ function Dashboard({ onLogout }) {
     );
   }
 
-  // CEO Open Items Panel per manager
-  function OIManagerCard({ id }) {
-    const m = MANAGERS[id];
-    const items = allOpenItems[id] || [];
-    const today = new Date().toISOString().split("T")[0];
-    const [historyOpen, setHistoryOpen] = useState(false);
-
-    const active = [...items].filter(i => !i.completed).sort((a, b) => {
-      const da = daysUntil(a.due_date); const db = daysUntil(b.due_date);
-      const aOverdueCeo = da !== null && da < 0 && a.added_by === "ceo";
-      const bOverdueCeo = db !== null && db < 0 && b.added_by === "ceo";
-      const aOverdueMgr = da !== null && da < 0 && a.added_by !== "ceo";
-      const bOverdueMgr = db !== null && db < 0 && b.added_by !== "ceo";
-      if (aOverdueCeo && !bOverdueCeo) return -1;
-      if (!aOverdueCeo && bOverdueCeo) return 1;
-      if (aOverdueMgr && !bOverdueMgr) return -1;
-      if (!aOverdueMgr && bOverdueMgr) return 1;
-      return (da ?? 999) - (db ?? 999);
-    });
-
-    const completed30 = items.filter(i => {
-      if (!i.completed || !i.completed_at) return false;
-      return new Date(i.completed_at) >= THIRTY_DAYS_AGO;
-    });
-
-    const DaysChip = ({ item }) => {
-      const d = daysUntil(item.due_date);
-      if (d === null) return null;
-      if (d < 0) return <span className="oi-chip chip-red">Overdue {Math.abs(d)}d</span>;
-      if (d === 0) return <span className="oi-chip chip-red">Due today</span>;
-      if (d <= 3) return <span className="oi-chip chip-gold">{d}d left</span>;
-      return <span className="oi-chip chip-green">{d}d left</span>;
-    };
-
-    return (
-      <div className="ceo-oi-card">
-        <div className="ceo-oi-head" style={{ background: m.color }}>
-          <div>
-            <div className="ceo-oi-name">{m.label}</div>
-            <div className="ceo-oi-role">{m.role}</div>
-          </div>
-          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            {active.filter(i => daysUntil(i.due_date) !== null && daysUntil(i.due_date) < 0).length > 0 && (
-              <span className="badge badge-overdue">
-                {active.filter(i => daysUntil(i.due_date) !== null && daysUntil(i.due_date) < 0).length} Overdue
-              </span>
-            )}
-            <span className="badge" style={{ background: "rgba(255,255,255,.2)", color: "#fff" }}>{active.length} open</span>
-          </div>
-        </div>
-        <div className="ceo-oi-body">
-          {active.length === 0 && <div style={{ color: "var(--ink4)", fontSize: 13, marginBottom: 12 }}>No open items.</div>}
-          {active.map(item => {
-            const d = daysUntil(item.due_date);
-            const isOverdueCeo = d !== null && d < 0 && item.added_by === "ceo";
-            const isOverdueMgr = d !== null && d < 0 && item.added_by !== "ceo";
-            return (
-              <div key={item.id} className={`ceo-oi-row${isOverdueCeo ? " overdue-ceo" : isOverdueMgr ? " overdue-mgr" : ""}`}>
-                <div className={`oi-check${item.completed ? " checked" : ""}`} onClick={() => handleToggleOI(id, item)} style={{ cursor: "pointer" }}>
-                  {item.completed && "✓"}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="ceo-oi-text">{item.item_text}</div>
-                  <div className="oi-meta" style={{ marginTop: 3 }}>
-                    <span className="oi-by">{item.added_by === "ceo" ? "You" : m.label.split(" ")[0]}</span>
-                    <DaysChip item={item} />
-                  </div>
-                </div>
-                <button className="ceo-oi-del" onClick={() => handleDeleteOI(id, item.id)} title="Remove">✕</button>
-              </div>
-            );
-          })}
-
-          {/* Add item form */}
-          {newItemErr[id] && <div style={{ color: "var(--warn)", fontSize: 11, marginBottom: 6 }}>{newItemErr[id]}</div>}
-          <div className="oi-add-row" style={{ marginTop: 10 }}>
-            <input
-              type="text"
-              placeholder="Add an open item..."
-              value={newItemText[id] || ""}
-              onChange={e => setNewItemText(p => ({ ...p, [id]: e.target.value }))}
-              onKeyDown={e => e.key === "Enter" && handleAddOI(id)}
-              style={{ flex: 1, minWidth: 140, padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", background: "#fff", outline: "none" }}
-            />
-            <input
-              type="date"
-              value={newItemDue[id] || ""}
-              min={today}
-              onChange={e => setNewItemDue(p => ({ ...p, [id]: e.target.value }))}
-              style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }}
-            />
-            <button className="oi-add-btn" onClick={() => handleAddOI(id)}>Add</button>
-          </div>
-
-          {/* Dev focus */}
-          <div className="dev-focus-editor" style={{ marginTop: 14, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
-            <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 6 }}>Development Focus</div>
-            <input
-              type="text"
-              className="dev-focus-input"
-              placeholder={`Current development priority for ${m.label.split(" ")[0]}...`}
-              value={devFocuses[id] || ""}
-              onChange={e => setDevFocuses(p => ({ ...p, [id]: e.target.value }))}
-            />
-            <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
-              <button className="dev-focus-save" onClick={() => handleSaveDevFocus(id)}>Save Focus</button>
-              {focusSaved[id] && <span style={{ fontFamily: "IBM Plex Mono", fontSize: 9, color: "var(--green)" }}>✓ Saved</span>}
-            </div>
-          </div>
-
-          {/* Completed history */}
-          {completed30.length > 0 && (
-            <div style={{ marginTop: 12 }}>
-              <button className="oi-history-toggle" onClick={() => setHistoryOpen(o => !o)}>
-                <span>{historyOpen ? "▲" : "▼"}</span>
-                {historyOpen ? "Hide" : "Show"} completed ({completed30.length} in 30 days)
-              </button>
-              {historyOpen && completed30.map(item => (
-                <div key={item.id} className="oi-history-item">
-                  <div className="oi-history-text">{item.item_text}</div>
-                  <div className="oi-history-date">
-                    {new Date(item.completed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   if (loading && oiLoading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
 
   return (
@@ -1888,7 +1982,7 @@ function Dashboard({ onLogout }) {
       </div>
 
       <div className="dash-tabs">
-        {[["overview","Overview"],["openitems","Open Items"],["flags","Flags & Escalations"],["managers","All Managers"],["manage","Manage"]].map(([k, l]) => (
+        {[["overview","Overview"],["openitems","Action Items / Tasks"],["submissions","Brief Submissions"],["manage","Manage"]].map(([k, l]) => (
           <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1919,6 +2013,7 @@ function Dashboard({ onLogout }) {
                   <div className="sum-mgr">{f.mgr.split(" ")[0]}</div>
                   <div className="sum-issue">{f.issue.slice(0, 140)}{f.issue.length > 140 ? "..." : ""}</div>
                   <span className="badge badge-a">Follow-up</span>
+                  <button onClick={() => dismissFlag(f.id)} style={{ marginLeft: "auto", padding: "3px 10px", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", background: "none", border: "1px solid var(--border)", borderRadius: 3, cursor: "pointer", color: "var(--ink4)", whiteSpace: "nowrap" }}>Dismiss</button>
                 </div>
               ))}
             </div>
@@ -1932,6 +2027,7 @@ function Dashboard({ onLogout }) {
                   <div className="sum-mgr">{e.mgr.split(" ")[0]}</div>
                   <div className="sum-issue">{e.text.slice(0, 140)}{e.text.length > 140 ? "..." : ""}</div>
                   <span className="badge badge-r">Decision</span>
+                  <button onClick={() => dismissEsc(e.id)} style={{ marginLeft: "auto", padding: "3px 10px", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", background: "none", border: "1px solid var(--border)", borderRadius: 3, cursor: "pointer", color: "var(--ink4)", whiteSpace: "nowrap" }}>Dismiss</button>
                 </div>
               ))}
             </div>
@@ -1946,72 +2042,90 @@ function Dashboard({ onLogout }) {
           {oiLoading ? (
             <div className="empty">Loading open items...</div>
           ) : (
-            Object.keys(MANAGERS).map(id => <OIManagerCard key={id} id={id} />)
+            Object.keys(MANAGERS).map(id => (
+              <OIManagerCard
+                key={id}
+                id={id}
+                allOpenItems={allOpenItems}
+                newItemText={newItemText}
+                setNewItemText={setNewItemText}
+                newItemDue={newItemDue}
+                setNewItemDue={setNewItemDue}
+                newItemErr={newItemErr}
+                devFocuses={devFocuses}
+                setDevFocuses={setDevFocuses}
+                focusSaved={focusSaved}
+                handleToggleOI={handleToggleOI}
+                handleDeleteOI={handleDeleteOI}
+                handleAddOI={handleAddOI}
+                handleSaveDevFocus={handleSaveDevFocus}
+              />
+            ))
           )}
         </div>
       )}
 
-      {tab === "flags" && (
-        <div>
-          <div className="sec">
-            <div className="sec-head"><div className="sec-num" style={{ background: "var(--gold)" }}>!</div><div><div className="sec-title">CEO Follow-Up Items</div></div></div>
-            {allFlags.length === 0 ? <div className="empty">No items flagged this week.</div> : allFlags.map((f, i) => (
-              <div key={i} className="mgr-card">
-                <div className="mgr-head" style={{ background: MANAGERS[f.id].color }}>
-                  <div><div className="mgr-head-name">{f.mgr}</div><div className="mgr-head-role">{MANAGERS[f.id].role}</div></div>
-                  <span className="badge badge-a">Follow-Up</span>
-                </div>
-                <div className="mgr-body"><div className="r-text" style={{ fontWeight: 600 }}>{f.issue}</div></div>
-              </div>
-            ))}
-          </div>
-          <div className="sec">
-            <div className="sec-head"><div className="sec-num" style={{ background: "var(--warn)" }}>↑</div><div><div className="sec-title">Ownership Decisions Required</div></div></div>
-            {allEsc.length === 0 ? <div className="empty">No ownership decisions this week.</div> : allEsc.map((e, i) => (
-              <div key={i} className="mgr-card">
-                <div className="mgr-head" style={{ background: MANAGERS[e.id].color }}>
-                  <div><div className="mgr-head-name">{e.mgr}</div><div className="mgr-head-role">{MANAGERS[e.id].role}</div></div>
-                  <span className="badge badge-r">Decision</span>
-                </div>
-                <div className="mgr-body"><div className="r-text" style={{ fontWeight: 600 }}>{e.text}</div></div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
-      {tab === "managers" && (
+      {tab === "submissions" && (
         <div>{Object.keys(MANAGERS).map(id => <MgrCard key={id} id={id} />)}</div>
       )}
 
       {tab === "manage" && (
         <div>
-          <div className="sec">
-            <div className="sec-head">
-              <div className="sec-num" style={{ background: "var(--warn)" }}>✕</div>
-              <div>
-                <div className="sec-title">Manage Submissions</div>
-                <div className="sec-desc">Delete a submission to allow a manager to resubmit. Deletion is permanent and cannot be undone.</div>
+          {Object.keys(MANAGERS).map(id => {
+            const subs = managerSubs[id] || [];
+            const isOpen = expandedMgr === id;
+            return (
+              <div key={id} className="mgr-collapse">
+                <div className="mgr-collapse-head" onClick={() => setExpandedMgr(isOpen ? null : id)}>
+                  <div>
+                    <div className="mgr-collapse-name">{MANAGERS[id].label}</div>
+                    <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{MANAGERS[id].role}</div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span className="mgr-collapse-count">{subs.length} submission{subs.length !== 1 ? "s" : ""}</span>
+                    <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{isOpen ? "▲" : "▼"}</span>
+                  </div>
+                </div>
+                {isOpen && (
+                  <div className="mgr-collapse-body">
+                    {subs.length === 0 && <div className="empty" style={{ padding: "12px 16px" }}>No submissions found.</div>}
+                    {subs.map(s => (
+                      <div key={s.id} className="sub-row">
+                        <div className="sub-week">{s.week_key}</div>
+                        <button className="sub-row-btn" onClick={() => setViewSub({ ...s, manager_id: id })}>View</button>
+                        <button className="sub-row-btn sub-row-del" onClick={() => setManageDelTarget({ managerId: id, weekKey: s.week_key })}>Delete</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
+            );
+          })}
+        </div>
+      )}
+
+      {viewSub && (
+        <SubModal
+          sub={viewSub}
+          mgrLabel={MANAGERS[viewSub.manager_id]?.label || ""}
+          onClose={() => setViewSub(null)}
+        />
+      )}
+
+      {manageDelTarget && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+          <div style={{ background: "#fff", borderRadius: 8, padding: 28, maxWidth: 400, width: "100%" }}>
+            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, marginBottom: 10, color: "var(--ink)" }}>Delete Submission?</div>
+            <div style={{ fontSize: 14, color: "var(--ink3)", marginBottom: 20, lineHeight: 1.5 }}>
+              Delete {MANAGERS[manageDelTarget.managerId]?.label}'s brief for {manageDelTarget.weekKey}? This cannot be undone.
             </div>
-            {submitted.length === 0 && <div className="empty">No submissions for {selectedWeekLabel}.</div>}
-            {submitted.map(id => (
-              <div key={id} className="sum-row" style={{ justifyContent: "space-between" }}>
-                <div>
-                  <div style={{ fontSize: 14, fontWeight: 700, color: "var(--ink)" }}>{MANAGERS[id].label}</div>
-                  <div style={{ fontFamily: "IBM Plex Mono, monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{MANAGERS[id].role}</div>
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  <span className="badge badge-g">Submitted</span>
-                  <button
-                    onClick={() => setDeleteTarget(id)}
-                    style={{ fontFamily: "IBM Plex Mono, monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".06em", padding: "5px 12px", border: "1px solid var(--warn)", background: "var(--warn-light)", color: "var(--warn)", borderRadius: 3, cursor: "pointer" }}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
+            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+              <button onClick={() => setManageDelTarget(null)} style={{ padding: "8px 16px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, cursor: "pointer" }}>Cancel</button>
+              <button onClick={() => handleManageDelete(manageDelTarget.managerId, manageDelTarget.weekKey)} disabled={manageDeleting} style={{ padding: "8px 16px", border: "none", borderRadius: 4, background: "var(--warn)", color: "#fff", fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, cursor: "pointer" }}>
+                {manageDeleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
           </div>
         </div>
       )}
