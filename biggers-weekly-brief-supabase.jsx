@@ -18,8 +18,10 @@ const getWeekBounds = (date) => {
 const fmt = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const THIS_WEEK = (() => { const b = getWeekBounds(new Date()); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
 const PRIOR_YEAR_WEEK = (() => { const py = new Date(); py.setDate(py.getDate() - 364); const b = getWeekBounds(py); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
-const WEEK_KEY = () => { const now = new Date(); const jan1 = new Date(now.getFullYear(), 0, 1); const week = Math.ceil(((now - jan1) / 86400000 + jan1.getDay() + 1) / 7); return `${now.getFullYear()}-W${String(week).padStart(2, "0")}`; };
-const getPastWeekKeys = (n) => { const keys = []; const now = new Date(); for (let i = 0; i < n; i++) { const d = new Date(now); d.setDate(d.getDate() - i * 7); const jan1 = new Date(d.getFullYear(), 0, 1); const week = Math.ceil(((d - jan1) / 86400000 + jan1.getDay() + 1) / 7); const key = `${d.getFullYear()}-W${String(week).padStart(2, "0")}`; const bounds = getWeekBounds(d); keys.push({ key, label: `${fmt(bounds.monday)} – ${fmt(bounds.sunday)}` }); } return keys; };
+const weekKeyFromMonday = (mon) => { const jan1 = new Date(mon.getFullYear(), 0, 1); const week = Math.ceil(((mon - jan1) / 86400000 + jan1.getDay() + 1) / 7); return `${mon.getFullYear()}-W${String(week).padStart(2, "0")}`; };
+const WEEK_KEY = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; return weekKeyFromMonday(getWeekBounds(base).monday); };
+const WEEK_LABEL = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; const b = getWeekBounds(base); return `${fmt(b.monday)} – ${fmt(b.sunday)}`; };
+const getPastWeekKeys = (n) => { const keys = []; const now = new Date(); for (let i = 0; i < n; i++) { const d = new Date(now); d.setDate(d.getDate() - i * 7); const bounds = getWeekBounds(d); keys.push({ key: weekKeyFromMonday(bounds.monday), label: `${fmt(bounds.monday)} – ${fmt(bounds.sunday)}` }); } return keys; };
 const isFirstMonday = () => { const d = new Date(); return d.getDay() === 1 && d.getDate() <= 7; };
 const isBriefDay = () => { const d = new Date().getDay(); return d === 0 || d === 1; };
 const daysUntil = (dueDateStr) => { if (!dueDateStr) return null; const due = new Date(dueDateStr + "T00:00:00"); const today = new Date(); today.setHours(0, 0, 0, 0); return Math.ceil((due - today) / 86400000); };
@@ -158,7 +160,7 @@ const QUESTIONS = {
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year CB did $6,800 this week driven by spring plant sales. Same hanging basket inventory arrives Tuesday. I am setting up the outdoor plant area by Wednesday open and briefing the team on the top five varieties so they can answer care questions confidently. My target is $7,400.", bad: "Last year was decent. Hopefully we can match it." },
-      { id: "andrew_lane", label: "What did Andrew handle at CB this week and was there any overlap or confusion with your lane?", type: "textarea", good: "Andrew directed the plant layout on Tuesday which is his lane. No overlap. He flagged a drainage issue in the plant area which I added to the maintenance log and will follow up on Thursday.", bad: "Andrew was around and we worked together on some things." },
+      { id: "andrew_lane", label: "What tasks did ownership need to assist with last week, if any?", type: "textarea", hint: "If none, write 'none'", good: "Ownership helped resolve the drainage issue in the plant area that was beyond my scope to fix directly. Everything else I handled independently.", bad: "A few things came up but we figured it out." },
       { id: "floor_focus", label: "What is the one thing about the floor this week that will most directly affect your number?", type: "textarea", good: "The outdoor plant area needs to be fully merchandised and staffed with someone who knows the product by Saturday open. If it is not ready we lose weekend plant buyers to a competitor who has their displays set.", bad: "Need everyone to do their jobs and stay focused on customers." },
       { id: "basket_strategy", label: "What is your specific plan this week to increase average basket size?", type: "textarea", good: "Spring plants and herb starters are both peaking. I am pairing herb starters with a recipe card near the register and briefing the team to mention them during checkout. Target is to move average basket from $34 to $38.", bad: "We will try to upsell where we can." },
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Quinn: Plant area fully set by Wednesday 9am.\n2. Preston: Restock hanging baskets daily by 8am Saturday and Sunday.\n3. Quinn: Resolve drainage issue with Andrew by Thursday EOD.", bad: "1. Plants. 2. Staffing. 3. Customer service." },
@@ -197,6 +199,7 @@ const QUESTIONS = {
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $3,800 with food cost at 31%. Chicken salad was the top seller because it was peak summer. Same product is available now. I am increasing batch size by 20% and adding a grab-and-go version to capture lunch traffic. Target is $4,200 with food cost under 30%.", bad: "Should be a similar week. Will try to do a little better." },
       { id: "market_floor_connection", label: "Is the kitchen menu this week built around what is peaking on the market floor? What specifically connects the two?", type: "textarea", good: "Tomatoes and basil are both peaking on the floor. I added a bruschetta special at the window and a caprese grab-and-go. Both use the same product Tamara is trying to move this week. We coordinated on Tuesday morning.", bad: "We try to use seasonal ingredients when we can." },
       { id: "waste_spoilage", label: "What was thrown out this week, what caused it, and what will you do differently?", type: "textarea", good: "About $80 in corn chowder that did not sell through. I over-produced Monday assuming weekend demand would carry it. It did not. I am cutting the Monday batch by half and making a second smaller batch Thursday instead.", bad: "A little waste but not too bad." },
+      { id: "packaging_issues", label: "What production packaging issues arose from last week that need to be addressed, if any?", type: "textarea", hint: "If none, write 'none'", good: "We ran out of the 8oz soup containers mid-week and had to switch to a larger size which threw off pricing. I have reordered and they arrive Thursday. Going forward I am adding a container inventory check to the Monday prep list.", bad: "Nothing major this week." },
       { id: "customer_learning", label: "What did you learn from a customer this week that you would not have known without paying close attention?", type: "textarea", good: "A customer mentioned she comes specifically on Thursdays because the grab-and-go case is freshest then. She is probably not alone. That is a rotation signal worth acting on.", bad: "Customers seemed happy with the food this week." },
       MAINTENANCE_Q,
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Emily: Increase chicken salad batch by 20% by Tuesday open.\n2. Emily: Pull Meez food cost report by Thursday and flag anything over 32%.\n3. Emily: Coordinate with Tamara by Monday noon on what produce is peaking for this week's window special.", bad: "1. Keep kitchen running. 2. Watch food costs. 3. Make good food." },
@@ -608,9 +611,10 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
   const [addErr, setAddErr] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [briefOpen, setBriefOpen] = useState(false);
+  const [itemsOpen, setItemsOpen] = useState(true);
   const [ceoNote, setCeoNote] = useState(null);
   const [devFocus, setDevFocus] = useState(null);
-  const [confirm, setConfirm] = useState(null); // {item, action: 'complete'|'uncomplete'}
+  const [confirm, setConfirm] = useState(null);
 
   useEffect(() => {
     (async () => {
@@ -702,9 +706,14 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
           </div>
         )}
 
-        {active.length === 0 && <div style={{ textAlign: "center", padding: "20px 0", color: "var(--ink4)", fontSize: 14 }}>No open items.</div>}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+          <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)" }}>Open Items ({active.length})</span>
+          <button className="oi-history-toggle" style={{ margin: 0, padding: 0 }} onClick={() => setItemsOpen(o => !o)}><span>{itemsOpen ? "▲" : "▼"}</span>{itemsOpen ? "Hide" : "Show"}</button>
+        </div>
 
-        <div className="oi-list">
+        {itemsOpen && active.length === 0 && <div style={{ textAlign: "center", padding: "20px 0", color: "var(--ink4)", fontSize: 14 }}>No open items.</div>}
+
+        {itemsOpen && <div className="oi-list">
           {active.map(item => {
             const d = daysUntil(item.due_date);
             const isOC = d !== null && d < 0 && item.added_by === "ceo";
@@ -722,7 +731,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
               </div>
             );
           })}
-        </div>
+        </div>}
 
         <div className="oi-add-form">
           <div className="oi-add-title">Add an item</div>
@@ -763,8 +772,8 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
             </button>
             {briefOpen && (
               <div className="read-only-view">
-                <div className="read-only-title">Your Brief — {WEEK_KEY()}</div>
-                {allBriefQs.filter(q => q.type !== "number" && q.type !== "text" && currentWeekSub[q.id]).map(q => (
+                <div className="read-only-title">Your Brief — {WEEK_LABEL()}</div>
+                {allBriefQs.filter(q => currentWeekSub[q.id]).map(q => (
                   <div key={q.id} className="r-block">
                     <div className="r-q">{q.label}</div>
                     <div className="r-text">{currentWeekSub[q.id]}</div>
@@ -886,7 +895,7 @@ function ManagerForm({ id, onLogout }) {
       <div className="done-card">
         <div className="done-icon">✓</div>
         <div className="done-h">Brief Submitted</div>
-        <div className="done-p">Your brief for {WEEK_KEY()} is recorded.<br />Check your Google Calendar for next Monday's reminder.</div>
+        <div className="done-p">Your brief for {WEEK_LABEL()} is recorded.<br />Check your Google Calendar for next Monday's reminder.</div>
         <button className="btn btn-ghost btn-sm" onClick={onLogout}>Done</button>
       </div>
     </div></div>
@@ -1146,6 +1155,154 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
   );
 }
 
+// ── MGR BRIEF CARD (module-level to prevent focus loss on re-render) ──────────
+function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote }) {
+  const m = MANAGERS[id]; const s = sub;
+  const [expanded, setExpanded] = useState(false);
+  const qs = QUESTIONS[id];
+  const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
+  function Pips({ val }) {
+    if (!val) return <span style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: "var(--ink4)" }}>—</span>;
+    return <div className="pips">{[1,2,3,4,5].map(n => <div key={n} className={`pip${n <= val ? " on" : ""}`} />)}<span style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: "var(--ink4)", marginLeft: 6 }}>{val}/5</span></div>;
+  }
+  return (
+    <div className="mgr-collapse" style={{ marginBottom: 12 }}>
+      <div className="mgr-collapse-head" style={{ background: m.color, borderRadius: expanded ? "6px 6px 0 0" : 6 }} onClick={() => setExpanded(o => !o)}>
+        <div><div style={{ fontFamily: "'Playfair Display', serif", fontSize: 16, fontWeight: 700, color: "#fff" }}>{m.label}</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "rgba(255,255,255,.65)", marginTop: 2 }}>{m.role}</div></div>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          {s && <Pips val={s.confidence} />}
+          <span className={`badge ${s ? "badge-g" : "badge-r"}`}>{s ? "Submitted" : "Missing"}</span>
+          <span style={{ color: "rgba(255,255,255,.7)", fontSize: 12 }}>{expanded ? "▲" : "▼"}</span>
+        </div>
+      </div>
+      {expanded && (
+        <div className="mgr-collapse-body" style={{ padding: 22 }}>
+          {!s ? <div className="no-sub">No brief submitted for {selectedWeek}.</div> : (
+            <div>
+              <div className="kpi-grid">
+                {[["ly_sales","LY Sales","$"],["ly_bar_sales","LY Bar Sales","$"],["ly_kitchen_sales","LY Kitchen Sales","$"],["ly_orders","LY Orders",""],["ly_labor_pct","LY Labor %","%"],["ly_avg_basket","LY Avg Basket","$"],["ly_avg_order","LY Avg Order","$"],["ly_food_cost_pct","LY Food Cost %","%"],["ly_bev_cost_pct","LY Bev Cost %","%"],["ly_ig_reach","LY IG Reach",""],["ly_email_open","LY Email Open","%"],["ly_fulfill","LY Fulfillment %","%"],["ly_email1_open","Email 1 Open","%"],["ly_email1_ctr","Email 1 CTR","%"],["ly_email2_open","Email 2 Open","%"],["ly_email2_ctr","Email 2 CTR","%"]].map(([key, lbl, prefix]) => s[key] != null && s[key] !== "" ? (
+                  <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${Number(s[key]).toLocaleString()}` : `${s[key]}${prefix}`}</div></div>
+                ) : null)}
+              </div>
+              {(s.cohort_first_time || s.cohort_loyalists) && (
+                <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
+                  <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Monthly Customer Cohort</div>
+                  <div className="cohort-grid">
+                    {s.cohort_first_time && <div className="kpi"><div className="kpi-lbl">First-Time Buyers</div><div className="kpi-val">{s.cohort_first_time}</div></div>}
+                    {s.cohort_loyalists && <div className="kpi"><div className="kpi-lbl">Active Loyalists</div><div className="kpi-val">{s.cohort_loyalists}</div></div>}
+                    {s.cohort_occasional && <div className="kpi"><div className="kpi-lbl">Occasional</div><div className="kpi-val">{s.cohort_occasional}</div></div>}
+                    {s.cohort_lapsed && <div className="kpi"><div className="kpi-lbl">Lapsed</div><div className="kpi-val" style={{ color: "var(--warn)" }}>{s.cohort_lapsed}</div></div>}
+                  </div>
+                  {s.cohort_action && <div style={{ marginTop: 10 }}><div className="r-lbl">Retention Actions</div><div className="r-text">{s.cohort_action}</div></div>}
+                </div>
+              )}
+              {allQs.filter(q => s[q.id]).map(q => (
+                <div key={q.id} className="r-block">
+                  <div className="r-q">{q.label}</div>
+                  {q.type === "select" ? <div className="r-text" style={{ fontWeight: 600 }}>{s[q.id]}</div> : <div className="r-text">{s[q.id]}</div>}
+                </div>
+              ))}
+              {s.obstacle_followup === "Yes, needs CEO input" && s.obstacle && <div className="flag"><div className="flag-lbl">Flagged for CEO Follow-Up</div><div className="flag-text">{s.obstacle}</div></div>}
+              {s.escalation && s.escalation.toLowerCase() !== "none" && <div className="flag flag-warn"><div className="flag-lbl">Ownership Decision Required</div><div className="flag-text">{s.escalation}</div></div>}
+              <div className="ceo-note-editor">
+                <div className="ceo-note-editor-label">Note to {m.label.split(" ")[0]}</div>
+                <textarea className="ceo-note-input" placeholder={`Leave a note for ${m.label.split(" ")[0]}...`} value={ceoNotes[id] || ""} onChange={e => setCeoNotes(p => ({ ...p, [id]: e.target.value }))} />
+                <div style={{ display: "flex", alignItems: "center" }}>
+                  <button className="ceo-note-save" onClick={() => handleSaveCEONote(id)}>Save Note</button>
+                  {noteSaved[id] && <span className="ceo-note-saved">✓ Saved</span>}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── CEO PERSONAL TASKS ────────────────────────────────────────────────────────
+function CEOTaskList() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [newText, setNewText] = useState("");
+  const [newDue, setNewDue] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addErr, setAddErr] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [confirm, setConfirm] = useState(null);
+  const today = new Date().toISOString().split("T")[0];
+
+  useEffect(() => { (async () => { setItems(await getOpenItems("ceo")); setLoading(false); })(); }, []);
+
+  const handleCheckClick = (item) => setConfirm({ item, action: item.completed ? "uncomplete" : "complete" });
+  const handleConfirm = async () => {
+    const { item, action } = confirm; setConfirm(null);
+    if (action === "complete") { await completeOpenItem(item.id); setItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: true, completed_at: new Date().toISOString() } : i)); }
+    else { await uncompleteOpenItem(item.id); setItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: false, completed_at: null } : i)); }
+  };
+  const handleAdd = async () => {
+    if (!newText.trim()) { setAddErr("Enter a task."); return; }
+    if (!newDue) { setAddErr("Set a due date."); return; }
+    setAdding(true); setAddErr("");
+    const item = await addOpenItem("ceo", newText.trim(), newDue, "ceo");
+    if (item) { setItems(prev => [...prev, item]); setNewText(""); setNewDue(""); }
+    setAdding(false);
+  };
+  const handleDelete = async (itemId) => { await deleteOpenItem(itemId); setItems(prev => prev.filter(i => i.id !== itemId)); };
+
+  const active = sortItems(items.filter(i => !i.completed));
+  const completed30 = items.filter(i => i.completed && i.completed_at && new Date(i.completed_at) >= THIRTY_DAYS_AGO).sort((a, b) => new Date(b.completed_at) - new Date(a.completed_at));
+
+  if (loading) return null;
+  return (
+    <div className="ceo-oi-card" style={{ marginBottom: 24 }}>
+      {confirm && <ConfirmModal title={confirm.action === "complete" ? "Mark as complete?" : "Mark as incomplete?"} body={`"${confirm.item.item_text}"`} confirmLabel={confirm.action === "complete" ? "Mark Complete" : "Mark Incomplete"} confirmStyle={confirm.action === "complete" ? { background: "var(--accent)" } : { background: "var(--blue)" }} onConfirm={handleConfirm} onCancel={() => setConfirm(null)} />}
+      <div className="ceo-oi-head" style={{ background: "#111111", cursor: "default" }}>
+        <div><div className="ceo-oi-name">My Tasks</div><div className="ceo-oi-role">CEO — Personal Action Items</div></div>
+        <span className="badge" style={{ background: "rgba(255,255,255,.2)", color: "#fff" }}>{active.length} open</span>
+      </div>
+      <div className="ceo-oi-body">
+        {active.length === 0 && <div style={{ color: "var(--ink4)", fontSize: 13, marginBottom: 12 }}>No open tasks.</div>}
+        {active.map(item => {
+          const d = daysUntil(item.due_date);
+          const isOD = d !== null && d < 0;
+          return (
+            <div key={item.id} className={`ceo-oi-row${isOD ? " overdue-ceo" : ""}`}>
+              <div className="oi-check" onClick={() => handleCheckClick(item)} style={{ cursor: "pointer" }} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="ceo-oi-text">{item.item_text}</div>
+                <div className="oi-meta" style={{ marginTop: 3 }}><DaysChip item={item} /></div>
+              </div>
+              <button className="ceo-oi-del" onClick={() => handleDelete(item.id)} title="Remove">✕</button>
+            </div>
+          );
+        })}
+        {addErr && <div style={{ color: "var(--warn)", fontSize: 11, marginBottom: 6 }}>{addErr}</div>}
+        <div className="oi-add-row" style={{ marginTop: 10 }}>
+          <input type="text" placeholder="Enter a task" value={newText} onChange={e => { setNewText(e.target.value); setAddErr(""); }} onKeyDown={e => e.key === "Enter" && handleAdd()} style={{ flex: 1, minWidth: 140, padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", background: "#fff", outline: "none" }} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Due Date</label>
+            <input type="date" value={newDue} min={today} onChange={e => { setNewDue(e.target.value); setAddErr(""); }} style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }} />
+          </div>
+          <button className="oi-add-btn" onClick={handleAdd} disabled={adding}>{adding ? "Adding..." : "Add"}</button>
+        </div>
+        {completed30.length > 0 && (
+          <div style={{ marginTop: 12 }}>
+            <button className="oi-history-toggle" onClick={() => setHistoryOpen(o => !o)}><span>{historyOpen ? "▲" : "▼"}</span>{historyOpen ? "Hide" : "Show"} completed ({completed30.length} in 30 days)</button>
+            {historyOpen && completed30.map(item => (
+              <div key={item.id} className="oi-history-item" style={{ cursor: "pointer" }} onClick={() => handleCheckClick(item)}>
+                <div className="oi-history-text">{item.item_text}</div>
+                <span className="oi-chip chip-blue" style={{ marginRight: 6, flexShrink: 0 }}>Reopen</span>
+                <div className="oi-history-date">{new Date(item.completed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── CEO DASHBOARD ─────────────────────────────────────────────────────────────
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
@@ -1283,78 +1440,6 @@ function Dashboard({ onLogout }) {
   }
 
   // Brief review card inline (submissions tab — collapsible)
-  function MgrBriefCard({ id }) {
-    const s = subs[id]; const m = MANAGERS[id];
-    const [expanded, setExpanded] = useState(false);
-    const qs = QUESTIONS[id];
-    const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
-
-    return (
-      <div className="mgr-collapse" style={{ marginBottom: 12 }}>
-        <div className="mgr-collapse-head" style={{ background: m.color, borderRadius: expanded ? "6px 6px 0 0" : 6 }} onClick={() => setExpanded(o => !o)}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <div>
-              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 16, fontWeight: 700, color: "#fff" }}>{m.label}</div>
-              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "rgba(255,255,255,.65)", marginTop: 2 }}>{m.role}</div>
-            </div>
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            {s && <Pips val={s.confidence} />}
-            <span className={`badge ${s ? "badge-g" : "badge-r"}`}>{s ? "Submitted" : "Missing"}</span>
-            <span style={{ color: "rgba(255,255,255,.7)", fontSize: 12 }}>{expanded ? "▲" : "▼"}</span>
-          </div>
-        </div>
-        {expanded && (
-          <div className="mgr-collapse-body" style={{ padding: 22 }}>
-            {!s ? (
-              <div className="no-sub">No brief submitted for {selectedWeek}.</div>
-            ) : (
-              <div>
-                <div className="kpi-grid">
-                  {[["ly_sales","LY Sales","$"],["ly_bar_sales","LY Bar Sales","$"],["ly_kitchen_sales","LY Kitchen Sales","$"],["ly_orders","LY Orders",""],["ly_labor_pct","LY Labor %","%"],["ly_avg_basket","LY Avg Basket","$"],["ly_avg_order","LY Avg Order","$"],["ly_food_cost_pct","LY Food Cost %","%"],["ly_bev_cost_pct","LY Bev Cost %","%"],["ly_ig_reach","LY IG Reach",""],["ly_email_open","LY Email Open","%"],["ly_fulfill","LY Fulfillment %","%"],["ly_email1_open","Email 1 Open","%"],["ly_email1_ctr","Email 1 CTR","%"],["ly_email2_open","Email 2 Open","%"],["ly_email2_ctr","Email 2 CTR","%"]].map(([key, lbl, prefix]) => s[key] != null && s[key] !== "" ? (
-                    <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${Number(s[key]).toLocaleString()}` : `${s[key]}${prefix}`}</div></div>
-                  ) : null)}
-                </div>
-                {(s.cohort_first_time || s.cohort_loyalists) && (
-                  <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
-                    <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Monthly Customer Cohort</div>
-                    <div className="cohort-grid">
-                      {s.cohort_first_time && <div className="kpi"><div className="kpi-lbl">First-Time Buyers</div><div className="kpi-val">{s.cohort_first_time}</div></div>}
-                      {s.cohort_loyalists && <div className="kpi"><div className="kpi-lbl">Active Loyalists</div><div className="kpi-val">{s.cohort_loyalists}</div></div>}
-                      {s.cohort_occasional && <div className="kpi"><div className="kpi-lbl">Occasional</div><div className="kpi-val">{s.cohort_occasional}</div></div>}
-                      {s.cohort_lapsed && <div className="kpi"><div className="kpi-lbl">Lapsed</div><div className="kpi-val" style={{ color: "var(--warn)" }}>{s.cohort_lapsed}</div></div>}
-                    </div>
-                    {s.cohort_action && <div style={{ marginTop: 10 }}><div className="r-lbl">Retention Actions</div><div className="r-text">{s.cohort_action}</div></div>}
-                  </div>
-                )}
-                {allQs.filter(q => q.type !== "number" && q.type !== "text" && s[q.id]).map(q => (
-                  <div key={q.id} className="r-block">
-                    <div className="r-q">{q.label}</div>
-                    {q.type === "select" ? <div className="r-text" style={{ fontWeight: 600 }}>{s[q.id]}</div> : <div className="r-text">{s[q.id]}</div>}
-                  </div>
-                ))}
-                {s.obstacle_followup === "Yes, needs CEO input" && s.obstacle && (
-                  <div className="flag"><div className="flag-lbl">Flagged for CEO Follow-Up</div><div className="flag-text">{s.obstacle}</div></div>
-                )}
-                {s.escalation && s.escalation.toLowerCase() !== "none" && (
-                  <div className="flag flag-warn"><div className="flag-lbl">Ownership Decision Required</div><div className="flag-text">{s.escalation}</div></div>
-                )}
-                <div className="ceo-note-editor">
-                  <div className="ceo-note-editor-label">Note to {m.label.split(" ")[0]}</div>
-                  <textarea className="ceo-note-input" placeholder={`Leave a note for ${m.label.split(" ")[0]}...`} value={ceoNotes[id] || ""} onChange={e => setCeoNotes(p => ({ ...p, [id]: e.target.value }))} />
-                  <div style={{ display: "flex", alignItems: "center" }}>
-                    <button className="ceo-note-save" onClick={() => handleSaveCEONote(id)}>Save Note</button>
-                    {noteSaved[id] && <span className="ceo-note-saved">✓ Saved</span>}
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    );
-  }
-
   if (loading && oiLoading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
 
   return (
@@ -1442,6 +1527,8 @@ function Dashboard({ onLogout }) {
 
       {tab === "openitems" && (
         <div>
+          <CEOTaskList />
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
           {oiLoading ? <div className="empty">Loading open items...</div> : (
             Object.keys(MANAGERS).map(id => (
               <OIManagerCard
@@ -1460,7 +1547,7 @@ function Dashboard({ onLogout }) {
       )}
 
       {tab === "submissions" && (
-        <div>{Object.keys(MANAGERS).map(id => <MgrBriefCard key={id} id={id} />)}</div>
+        <div>{Object.keys(MANAGERS).map(id => <MgrBriefCard key={id} id={id} sub={subs[id]} selectedWeek={selectedWeek} ceoNotes={ceoNotes} setCeoNotes={setCeoNotes} noteSaved={noteSaved} handleSaveCEONote={handleSaveCEONote} />)}</div>
       )}
 
       {tab === "manage" && (
