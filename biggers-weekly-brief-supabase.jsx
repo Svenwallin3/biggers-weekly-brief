@@ -18,6 +18,7 @@ const getWeekBounds = (date) => {
 const fmt = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const THIS_WEEK = (() => { const b = getWeekBounds(new Date()); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
 const PRIOR_YEAR_WEEK = (() => { const py = new Date(); py.setDate(py.getDate() - 364); const b = getWeekBounds(py); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
+const PRIOR_WEEK = (() => { const pw = new Date(); pw.setDate(pw.getDate() - 7); const b = getWeekBounds(pw); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
 const weekKeyFromMonday = (mon) => { const jan1 = new Date(mon.getFullYear(), 0, 1); const week = Math.ceil(((mon - jan1) / 86400000 + jan1.getDay() + 1) / 7); return `${mon.getFullYear()}-W${String(week).padStart(2, "0")}`; };
 const WEEK_KEY = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; return weekKeyFromMonday(getWeekBounds(base).monday); };
 const WEEK_LABEL = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; const b = getWeekBounds(base); return `${fmt(b.monday)} – ${fmt(b.sunday)}`; };
@@ -52,6 +53,9 @@ async function uncompleteOpenItem(itemId) {
 }
 async function deleteOpenItem(itemId) {
   try { await supabase.from("open_items").delete().eq("id", itemId); } catch (e) { console.error(e); }
+}
+async function updateOpenItem(itemId, itemText) {
+  try { await supabase.from("open_items").update({ item_text: itemText }).eq("id", itemId); } catch (e) { console.error(e); }
 }
 
 // ── SUPABASE: CEO NOTES ───────────────────────────────────────────────────────
@@ -181,12 +185,13 @@ const QUESTIONS = {
       { id: "market_cross_traffic", label: "Are bar customers shopping the market floor? What are you doing this week to drive that connection? For example: I told customers about the grab and go sandwiches available for purchase.", type: "textarea", good: "I estimate 30 to 40 percent of Saturday bar customers had market bags. I started having staff mention the stone fruit display to people sitting at the bar. Two people got up and shopped after the mention. I am making that a standing floor prompt this week.", bad: "Some bar customers also shop. Hard to track exactly." },
       { id: "revenue_per_event", label: "Did the event nights from the previous week underperform, overperform, or perform to standard, and why do you think they did?", type: "textarea", good: "Friday underperformed. The band did not promote on their own social which hurt early traffic. Saturday overperformed — the band drew a crowd by 3pm instead of 5pm. Earlier arrivals stay longer and spend more. I am adding social promotion as a requirement for future bookings.", bad: "Both nights were decent. Saturday was better." },
       MAINTENANCE_Q,
+      { id: "customer_feedback_mason", label: "Did you receive any customer feedback this week about anything?", type: "textarea", hint: "If none, write 'none'", good: "A customer mentioned the bar felt loud and crowded on Friday night and said they might not come back during peak hours. Worth flagging — if that is a recurring sentiment it affects our repeat rate on weekends.", bad: "No complaints this week." },
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Mason: Thursday band promotion posted by Tuesday noon.\n2. Mason: Build large group seating protocol and brief staff by Wednesday.\n3. Mason: Pull beverage cost report by Friday for CEO review.", bad: "1. Promote events. 2. Keep bar running well. 3. Watch costs." },
     ],
-    leadership: LEADERSHIP,
-  },
-
-  emily: {
+    leadership: [
+      ...LEADERSHIP.filter(q => q.id !== "forward_bridge"),
+      { id: "forward_bridge", label: "Is there anything you are going to do differently this week?", type: "textarea", hint: "If nothing, write 'none'", good: "Yes — I have been letting slow nights run without adjusting the floor. This week I am cutting one bar staff member early on nights where sales drop below $300 by 9pm instead of waiting until close.", bad: "Not really, things went well." },
+    ],
     kpis: [
       { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK.label}`,       type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
       { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK.label}`,     type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
@@ -215,10 +220,10 @@ const QUESTIONS = {
       { id: "ly_fulfill",     label: `Fulfillment Rate % — ${PRIOR_YEAR_WEEK.label}`,     type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
       { id: "ly_top_1",       label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,       type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
       { id: "ly_top_2",       label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,   type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
-      { id: "ly_email1_open", label: `Email 1 Open Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent that week. Open rate in campaign summary. e.g. 31" },
-      { id: "ly_email1_ctr",  label: `Email 1 CTR % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
-      { id: "ly_email2_open", label: `Email 2 Open Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent that week. Open rate. e.g. 28" },
-      { id: "ly_email2_ctr",  label: `Email 2 CTR % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
+      { id: "ly_email1_open", label: `Email 1 Open Rate % — Prior Week (${PRIOR_WEEK.label})`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
+      { id: "ly_email1_ctr",  label: `Email 1 CTR % — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
+      { id: "ly_email2_open", label: `Email 2 Open Rate % — Prior Week (${PRIOR_WEEK.label})`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent last week. Open rate. e.g. 28" },
+      { id: "ly_email2_ctr",  label: `Email 2 CTR % — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
       { id: "ly_cb_cogs",     label: `Est. CB Inventory Cost Used — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
     ],
     narrative: [
@@ -250,24 +255,22 @@ const QUESTIONS = {
 
   ashley: {
     kpis: [
-      { id: "ly_ig_reach",      label: `Instagram Reach — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range to dates above. e.g. 3800" },
-      { id: "ly_ig_engage",     label: `Instagram Engagement Rate % — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
-      { id: "ly_ig_follows",    label: `Follower Change — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of that week. e.g. +28" },
-      { id: "ly_profile_visits",label: `Profile Visits — ${PRIOR_YEAR_WEEK.label}`,            type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
-      { id: "ly_story_reach",   label: `Story Reach — ${PRIOR_YEAR_WEEK.label}`,               type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories that week. e.g. 880" },
-      { id: "ly_posts",         label: `Posts Published — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
-      { id: "ly_video_ratio",   label: `Video vs Still Ratio — ${PRIOR_YEAR_WEEK.label}`,      type: "text",   placeholder: "e.g. 2 video / 2 still" },
-      { id: "ly_email_open",    label: `Newsletter Open Rate % — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent that week. Open rate in the campaign row. e.g. 26" },
-      { id: "ly_email_ctr",     label: `Newsletter CTR % — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. e.g. 3.8" },
-      { id: "ly_list_size",     label: `Email List Size — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of that date. e.g. 1840" },
+      { id: "ly_ig_reach",      label: `Instagram Reach — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range to last week's dates above. e.g. 3800" },
+      { id: "ly_ig_engage",     label: `Instagram Engagement Rate % — Prior Week (${PRIOR_WEEK.label})`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
+      { id: "ly_ig_follows",    label: `Follower Change — Prior Week (${PRIOR_WEEK.label})`,           type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of last week. e.g. +28" },
+      { id: "ly_profile_visits",label: `Profile Visits — Prior Week (${PRIOR_WEEK.label})`,            type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
+      { id: "ly_story_reach",   label: `Story Reach — Prior Week (${PRIOR_WEEK.label})`,               type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories last week. e.g. 880" },
+      { id: "ly_posts",         label: `Posts Published — Prior Week (${PRIOR_WEEK.label})`,           type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
+      { id: "ly_video_ratio",   label: `Video vs Still Ratio — Prior Week (${PRIOR_WEEK.label})`,      type: "text",   placeholder: "e.g. 2 video / 2 still" },
+      { id: "ly_email_open",    label: `Newsletter Open Rate % — Prior Week (${PRIOR_WEEK.label})`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent last week. Open rate in the campaign row. If no newsletter went out last week, write 'none'. e.g. 26" },
+      { id: "ly_email_ctr",     label: `Newsletter CTR % — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. If no newsletter went out last week, write 'none'. e.g. 3.8" },
+      { id: "ly_list_size",     label: `Email List Size — Current`,           type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of today. e.g. 1840" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's performance, what is your content plan this week and what will you do differently to improve on it?", type: "textarea", good: "Last year this week we did 3,800 reach with 2 video and 2 still posts. Engagement was 3.2%. Still posts underperformed. This week I am going 4 video 1 still. I am also posting the strawberry harvest video Tuesday at 7am instead of noon because our analytics show morning posts get 40% more weekday reach.", bad: "Will try to post more this week and improve engagement." },
       { id: "content_outcome", label: "What content went out last week and what evidence do you have that it moved a customer toward a visit, an order, or a return?", type: "textarea", good: "The Tuesday strawberry Reel got 6,200 reach. Wednesday Shopify delivery orders spiked 30% compared to the prior Wednesday. The connection is not proven but the timing is not a coincidence. Testing the same format with blueberries this week to see if it repeats.", bad: "Posts got good engagement. People seem to be responding well." },
-      { id: "content_killed", label: "What did you decide not to post this week and why?", type: "textarea", good: "Had a caption drafted for the pottery display that used the word 'curated.' Caught it on review. Rewrote it to be specific about the handmade origin and selection size. The second version is a better post and sounds like us.", bad: "Everything I planned went out this week." },
       { id: "five_test", label: "Run the weakest piece of content from last week through the five-test check. Which test did it fail and why?", type: "textarea", hint: "Five tests: Useful? Specific? Consistent with who we are? Obvious value? Moves customer toward a deeper relationship with Biggers?", good: "The Monday hours post failed the specificity test. It told people we were open but gave no reason to come in that specific day. A better version would have led with what was arriving that morning and used the hours as supporting detail, not the headline.", bad: "Most content passed the tests. Maybe one post could have been more specific." },
       { id: "list_growth_action", label: "What did you do this week to grow the owned email list and how many new subscribers resulted?", type: "textarea", good: "Added a sign-up prompt to the Instagram bio link and mentioned the newsletter in two Stories. Gained 22 new subscribers versus 8 last week. The Stories mention is clearly driving it. Testing a dedicated sign-up Story once per week going forward.", bad: "The list grows as people sign up. Did not do anything specific this week." },
-      MAINTENANCE_Q,
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Ashley: Strawberry harvest Reel filmed and edited by Tuesday 6am for 7am post.\n2. Ashley: Delivery email copy to Kate by Monday 3pm.\n3. Ashley: Review AWeber list growth report by Friday and identify top referral source.", bad: "1. Post more video. 2. Work on the email. 3. Improve engagement." },
     ],
     leadership: ASHLEY_LEADERSHIP,
@@ -571,7 +574,7 @@ function Field({ q, value, onChange }) {
         <textarea value={v} onChange={e => onChange(q.id, e.target.value)} placeholder={q.placeholder || ""} />
       )}
       {(q.type === "number" || q.type === "text") && (
-        <input type={q.type} value={v} onChange={e => onChange(q.id, e.target.value)} placeholder={q.placeholder || ""} />
+        <input type="text" inputMode={q.type === "number" ? "decimal" : "text"} value={v} onChange={e => onChange(q.id, e.target.value)} placeholder={q.placeholder || ""} />
       )}
       {q.hint && <div className="field-hint">{q.hint}</div>}
       <ExBox good={q.good} bad={q.bad} />
@@ -615,6 +618,8 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
   const [ceoNote, setCeoNote] = useState(null);
   const [devFocus, setDevFocus] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -658,6 +663,14 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
   const handleDismissNote = async () => {
     await dismissCEONote(managerId);
     setCeoNote(null);
+  };
+
+  const handleEditSave = async (itemId) => {
+    if (!editText.trim()) return;
+    await updateOpenItem(itemId, editText.trim());
+    setItems(prev => prev.map(i => i.id === itemId ? { ...i, item_text: editText.trim() } : i));
+    setEditingId(null);
+    setEditText("");
   };
 
   if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
@@ -718,11 +731,23 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
             const d = daysUntil(item.due_date);
             const isOC = d !== null && d < 0 && item.added_by === "ceo";
             const isOM = d !== null && d < 0 && item.added_by !== "ceo";
+            const isEditing = editingId === item.id;
             return (
               <div key={item.id} className={`oi-row${isOC ? " overdue-ceo" : isOM ? " overdue-mgr" : ""}`}>
-                <div className="oi-check" onClick={() => handleCheckClick(item)} />
-                <div className="oi-content">
-                  <div className="oi-text">{item.item_text}</div>
+                <div className="oi-check" onClick={() => !isEditing && handleCheckClick(item)} />
+                <div className="oi-content" style={{ flex: 1 }}>
+                  {isEditing ? (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input type="text" value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleEditSave(item.id); if (e.key === "Escape") { setEditingId(null); setEditText(""); } }} autoFocus style={{ flex: 1, padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
+                      <button onClick={() => handleEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
+                      <button onClick={() => { setEditingId(null); setEditText(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <div className="oi-text" style={{ flex: 1 }}>{item.item_text}</div>
+                      <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
+                    </div>
+                  )}
                   <div className="oi-meta">
                     <span className="oi-by">{item.added_by === "ceo" ? "From Sven" : "Self"}</span>
                     <DaysChip item={item} />
@@ -1043,9 +1068,11 @@ function SubModal({ sub, mgrLabel, onClose }) {
 function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemDue, setNewItemDue, newItemErr, devFocuses, setDevFocuses, focusSaved, ceoNotes, setCeoNotes, noteSaved, handleToggleOI, handleDeleteOI, handleAddOI, handleSaveDevFocus, handleSaveCEONote }) {
   const m = MANAGERS[id];
   const items = allOpenItems[id] || [];
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
   const today = new Date().toISOString().split("T")[0];
 
   const active = sortItems(items.filter(i => !i.completed));
@@ -1060,6 +1087,13 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
     const { item, action } = confirm;
     setConfirm(null);
     handleToggleOI(id, item, action);
+  };
+
+  const handleOIEditSave = async (itemId) => {
+    if (!editText.trim()) return;
+    await updateOpenItem(itemId, editText.trim());
+    setEditingId(null);
+    setEditText("");
   };
 
   return (
@@ -1092,11 +1126,23 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
             const d = daysUntil(item.due_date);
             const isOC = d !== null && d < 0 && item.added_by === "ceo";
             const isOM = d !== null && d < 0 && item.added_by !== "ceo";
+            const isEditing = editingId === item.id;
             return (
               <div key={item.id} className={`ceo-oi-row${isOC ? " overdue-ceo" : isOM ? " overdue-mgr" : ""}`}>
-                <div className="oi-check" onClick={() => handleCheckClick(item)} style={{ cursor: "pointer" }} />
+                <div className="oi-check" onClick={() => !isEditing && handleCheckClick(item)} style={{ cursor: "pointer" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="ceo-oi-text">{item.item_text}</div>
+                  {isEditing ? (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <input type="text" value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleOIEditSave(item.id); if (e.key === "Escape") { setEditingId(null); setEditText(""); } }} autoFocus style={{ flex: 1, padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
+                      <button onClick={() => handleOIEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
+                      <button onClick={() => { setEditingId(null); setEditText(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <div className="ceo-oi-text" style={{ flex: 1 }}>{item.item_text}</div>
+                      <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
+                    </div>
+                  )}
                   <div className="oi-meta" style={{ marginTop: 3 }}>
                     <span className="oi-by">{item.added_by === "ceo" ? "You" : m.label.split(" ")[0]}</span>
                     <DaysChip item={item} />
@@ -1160,7 +1206,8 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
   const m = MANAGERS[id]; const s = sub;
   const [expanded, setExpanded] = useState(false);
   const qs = QUESTIONS[id];
-  const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
+  const kpiIds = new Set((qs?.kpis || []).map(q => q.id));
+  const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
   function Pips({ val }) {
     if (!val) return <span style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: "var(--ink4)" }}>—</span>;
     return <div className="pips">{[1,2,3,4,5].map(n => <div key={n} className={`pip${n <= val ? " on" : ""}`} />)}<span style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: "var(--ink4)", marginLeft: 6 }}>{val}/5</span></div>;
@@ -1196,7 +1243,7 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   {s.cohort_action && <div style={{ marginTop: 10 }}><div className="r-lbl">Retention Actions</div><div className="r-text">{s.cohort_action}</div></div>}
                 </div>
               )}
-              {allQs.filter(q => s[q.id]).map(q => (
+              {allQs.filter(q => s[q.id] && !["cohort_first_time","cohort_loyalists","cohort_occasional","cohort_lapsed","cohort_action","list_growth"].includes(q.id)).map(q => (
                 <div key={q.id} className="r-block">
                   <div className="r-q">{q.label}</div>
                   {q.type === "select" ? <div className="r-text" style={{ fontWeight: 600 }}>{s[q.id]}</div> : <div className="r-text">{s[q.id]}</div>}
@@ -1228,17 +1275,25 @@ function CEOTaskList() {
   const [newDue, setNewDue] = useState("");
   const [adding, setAdding] = useState(false);
   const [addErr, setAddErr] = useState("");
+  const [expanded, setExpanded] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [confirm, setConfirm] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
   const today = new Date().toISOString().split("T")[0];
 
   useEffect(() => { (async () => { setItems(await getOpenItems("ceo")); setLoading(false); })(); }, []);
-
   const handleCheckClick = (item) => setConfirm({ item, action: item.completed ? "uncomplete" : "complete" });
   const handleConfirm = async () => {
     const { item, action } = confirm; setConfirm(null);
     if (action === "complete") { await completeOpenItem(item.id); setItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: true, completed_at: new Date().toISOString() } : i)); }
     else { await uncompleteOpenItem(item.id); setItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: false, completed_at: null } : i)); }
+  };
+  const handleCEOEditSave = async (itemId) => {
+    if (!editText.trim()) return;
+    await updateOpenItem(itemId, editText.trim());
+    setItems(prev => prev.map(i => i.id === itemId ? { ...i, item_text: editText.trim() } : i));
+    setEditingId(null); setEditText("");
   };
   const handleAdd = async () => {
     if (!newText.trim()) { setAddErr("Enter a task."); return; }
@@ -1257,20 +1312,35 @@ function CEOTaskList() {
   return (
     <div className="ceo-oi-card" style={{ marginBottom: 24 }}>
       {confirm && <ConfirmModal title={confirm.action === "complete" ? "Mark as complete?" : "Mark as incomplete?"} body={`"${confirm.item.item_text}"`} confirmLabel={confirm.action === "complete" ? "Mark Complete" : "Mark Incomplete"} confirmStyle={confirm.action === "complete" ? { background: "var(--accent)" } : { background: "var(--blue)" }} onConfirm={handleConfirm} onCancel={() => setConfirm(null)} />}
-      <div className="ceo-oi-head" style={{ background: "#111111", cursor: "default" }}>
+      <div className="ceo-oi-head" style={{ background: "#111111", cursor: "pointer" }} onClick={() => setExpanded(o => !o)}>
         <div><div className="ceo-oi-name">My Tasks</div><div className="ceo-oi-role">CEO — Personal Action Items</div></div>
-        <span className="badge" style={{ background: "rgba(255,255,255,.2)", color: "#fff" }}>{active.length} open</span>
+        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+          <span className="badge" style={{ background: "rgba(255,255,255,.2)", color: "#fff" }}>{active.length} open</span>
+          <span style={{ color: "rgba(255,255,255,.7)", fontSize: 12 }}>{expanded ? "▲" : "▼"}</span>
+        </div>
       </div>
-      <div className="ceo-oi-body">
+      {expanded && <div className="ceo-oi-body">
         {active.length === 0 && <div style={{ color: "var(--ink4)", fontSize: 13, marginBottom: 12 }}>No open tasks.</div>}
         {active.map(item => {
           const d = daysUntil(item.due_date);
           const isOD = d !== null && d < 0;
+          const isEditing = editingId === item.id;
           return (
             <div key={item.id} className={`ceo-oi-row${isOD ? " overdue-ceo" : ""}`}>
-              <div className="oi-check" onClick={() => handleCheckClick(item)} style={{ cursor: "pointer" }} />
+              <div className="oi-check" onClick={() => !isEditing && handleCheckClick(item)} style={{ cursor: "pointer" }} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="ceo-oi-text">{item.item_text}</div>
+                {isEditing ? (
+                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <input type="text" value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleCEOEditSave(item.id); if (e.key === "Escape") { setEditingId(null); setEditText(""); } }} autoFocus style={{ flex: 1, padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
+                    <button onClick={() => handleCEOEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
+                    <button onClick={() => { setEditingId(null); setEditText(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                  </div>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <div className="ceo-oi-text" style={{ flex: 1 }}>{item.item_text}</div>
+                    <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
+                  </div>
+                )}
                 <div className="oi-meta" style={{ marginTop: 3 }}><DaysChip item={item} /></div>
               </div>
               <button className="ceo-oi-del" onClick={() => handleDelete(item.id)} title="Remove">✕</button>
@@ -1298,12 +1368,10 @@ function CEOTaskList() {
             ))}
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 }
-
-// ── CEO DASHBOARD ─────────────────────────────────────────────────────────────
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
   const [tab, setTab] = useState("overview");
