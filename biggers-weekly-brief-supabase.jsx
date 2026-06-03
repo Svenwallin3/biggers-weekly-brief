@@ -40,7 +40,7 @@ const MANAGERS = {
 
 // ── SUPABASE: OPEN ITEMS ──────────────────────────────────────────────────────
 async function getOpenItems(managerId) {
-  try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).not("added_by", "eq", "granola").order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function addOpenItem(managerId, itemText, dueDate, addedBy) {
   try { const { data, error } = await supabase.from("open_items").insert({ manager_id: managerId, item_text: itemText, due_date: dueDate, added_by: addedBy, week_added: WEEK_KEY(), completed: false }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
@@ -56,6 +56,15 @@ async function deleteOpenItem(itemId) {
 }
 async function updateOpenItem(itemId, itemText) {
   try { await supabase.from("open_items").update({ item_text: itemText }).eq("id", itemId); } catch (e) { console.error(e); }
+}
+async function getGranolaQueue() {
+  try { const { data } = await supabase.from("open_items").select("*").eq("added_by", "granola").eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+}
+async function approveGranolaItem(id) {
+  try { await supabase.from("open_items").update({ added_by: "ceo" }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function approveGranolaItemVisible(id) {
+  try { await supabase.from("open_items").update({ added_by: "granola-approved" }).eq("id", id); } catch (e) { console.error(e); }
 }
 
 // ── SUPABASE: CEO NOTES ───────────────────────────────────────────────────────
@@ -1267,6 +1276,60 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
   );
 }
 
+// ── GRANOLA APPROVAL QUEUE ────────────────────────────────────────────────────
+function GranolaQueue() {
+  const [items, setItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getGranolaQueue().then(data => { setItems(data); setLoading(false); });
+  }, []);
+
+  const handle = async (action, item) => {
+    setItems(prev => prev.filter(i => i.id !== item.id));
+    if (action === "approve") await approveGranolaItem(item.id);
+    else if (action === "allow") await approveGranolaItemVisible(item.id);
+    else if (action === "decline") await deleteOpenItem(item.id);
+  };
+
+  if (loading || items.length === 0) return null;
+
+  const byManager = items.reduce((acc, item) => {
+    const key = item.manager_id;
+    if (!acc[key]) acc[key] = [];
+    acc[key].push(item);
+    return acc;
+  }, {});
+
+  return (
+    <div style={{ border: "2px solid #b45309", borderRadius: 8, padding: "16px 18px", marginBottom: 24, background: "#fffbeb" }}>
+      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#92400e", marginBottom: 12 }}>
+        Granola Queue — {items.length} pending approval
+      </div>
+      {Object.entries(byManager).map(([mgr, mgrItems]) => (
+        <div key={mgr} style={{ marginBottom: 14 }}>
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".1em", color: "#b45309", marginBottom: 6 }}>
+            {MANAGERS[mgr]?.label || mgr}
+          </div>
+          {mgrItems.map(item => (
+            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0", borderBottom: "1px solid #fde68a" }}>
+              <div style={{ flex: 1, fontSize: 13, color: "#1c1c1c", lineHeight: 1.4 }}>
+                {item.item_text}
+                {item.due_date && <span style={{ marginLeft: 8, fontSize: 11, color: "#92400e" }}>{item.due_date}</span>}
+              </div>
+              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                <button onClick={() => handle("approve", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#1c1c1c", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
+                <button onClick={() => handle("allow", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#1c1c1c", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Allow</button>
+                <button onClick={() => handle("decline", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#b45309", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Decline</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ── CEO PERSONAL TASKS ────────────────────────────────────────────────────────
 function CEOTaskList() {
   const [items, setItems] = useState([]);
@@ -1595,6 +1658,7 @@ function Dashboard({ onLogout }) {
 
       {tab === "openitems" && (
         <div>
+          <GranolaQueue />
           <CEOTaskList />
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
           {oiLoading ? <div className="empty">Loading open items...</div> : (
