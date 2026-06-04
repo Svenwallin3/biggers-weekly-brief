@@ -1343,6 +1343,7 @@ function GranolaQueue() {
                   onChange={e => setReassigning(prev => ({ ...prev, [item.id]: e.target.value }))}
                   style={{ fontSize: 11, padding: "2px 6px", border: "1px solid #b45309", borderRadius: 4, background: "#fff", color: "#1c1c1c", fontFamily: "'IBM Plex Mono', monospace" }}
                 >
+                  <option value="ceo">Sven (CEO)</option>
                   {Object.entries(MANAGERS).map(([id, m]) => (
                     <option key={id} value={id}>{m.label.split(" ")[0]}</option>
                   ))}
