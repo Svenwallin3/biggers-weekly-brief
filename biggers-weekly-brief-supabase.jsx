@@ -60,8 +60,8 @@ async function updateOpenItem(itemId, itemText) {
 async function getGranolaQueue() {
   try { const { data } = await supabase.from("open_items").select("*").eq("added_by", "granola").eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
-async function approveGranolaItem(id) {
-  try { await supabase.from("open_items").update({ added_by: "ceo" }).eq("id", id); } catch (e) { console.error(e); }
+async function approveGranolaItem(id, managerId, dueDate) {
+  try { await supabase.from("open_items").update({ added_by: "ceo", manager_id: managerId, due_date: dueDate || null }).eq("id", id); } catch (e) { console.error(e); }
 }
 async function approveGranolaItemVisible(id) {
   try { await supabase.from("open_items").update({ added_by: "granola-approved" }).eq("id", id); } catch (e) { console.error(e); }
@@ -1283,79 +1283,76 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
 function GranolaQueue() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [reassigning, setReassigning] = useState({}); // itemId -> selectedManagerId
+  // per-item overrides: { [itemId]: { managerId, dueDate } }
+  const [overrides, setOverrides] = useState({});
 
   useEffect(() => {
-    getGranolaQueue().then(data => { setItems(data); setLoading(false); });
+    getGranolaQueue().then(data => {
+      setItems(data);
+      // seed overrides with existing values
+      const seed = {};
+      data.forEach(item => { seed[item.id] = { managerId: item.manager_id, dueDate: item.due_date || "" }; });
+      setOverrides(seed);
+      setLoading(false);
+    });
   }, []);
 
-  const handle = async (action, item) => {
-    setItems(prev => prev.filter(i => i.id !== item.id));
-    if (action === "approve") await approveGranolaItem(item.id);
-    else if (action === "allow") await approveGranolaItemVisible(item.id);
-    else if (action === "decline") await deleteOpenItem(item.id);
+  const setOverride = (itemId, field, value) => {
+    setOverrides(prev => ({ ...prev, [itemId]: { ...prev[itemId], [field]: value } }));
   };
 
-  const handleReassign = async (item) => {
-    const newMgr = reassigning[item.id];
-    if (!newMgr || newMgr === item.manager_id) return;
-    await reassignGranolaItem(item.id, newMgr);
-    setItems(prev => prev.map(i => i.id === item.id ? { ...i, manager_id: newMgr } : i));
-    setReassigning(prev => { const next = { ...prev }; delete next[item.id]; return next; });
+  const handleApprove = async (item) => {
+    const { managerId, dueDate } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date };
+    setItems(prev => prev.filter(i => i.id !== item.id));
+    await approveGranolaItem(item.id, managerId, dueDate);
+  };
+
+  const handleAllow = async (item) => {
+    const { managerId, dueDate } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date };
+    setItems(prev => prev.filter(i => i.id !== item.id));
+    await approveGranolaItemVisible(item.id);
+    if (managerId !== item.manager_id || dueDate !== item.due_date) {
+      await supabase.from("open_items").update({ manager_id: managerId, due_date: dueDate || null }).eq("id", item.id);
+    }
+  };
+
+  const handleDecline = async (item) => {
+    setItems(prev => prev.filter(i => i.id !== item.id));
+    await deleteOpenItem(item.id);
   };
 
   if (loading || items.length === 0) return null;
 
-  const byManager = items.reduce((acc, item) => {
-    const key = item.manager_id;
-    if (!acc[key]) acc[key] = [];
-    acc[key].push(item);
-    return acc;
-  }, {});
+  const inputStyle = { fontSize: 11, padding: "2px 6px", border: "1px solid #b45309", borderRadius: 4, background: "#fff", color: "#1c1c1c", fontFamily: "'IBM Plex Mono', monospace" };
 
   return (
     <div style={{ border: "2px solid #b45309", borderRadius: 8, padding: "16px 18px", marginBottom: 24, background: "#fffbeb" }}>
       <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#92400e", marginBottom: 12 }}>
         Granola Queue — {items.length} pending approval
       </div>
-      {Object.entries(byManager).map(([mgr, mgrItems]) => (
-        <div key={mgr} style={{ marginBottom: 14 }}>
-          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".1em", color: "#b45309", marginBottom: 6 }}>
-            {MANAGERS[mgr]?.label || mgr}
-          </div>
-          {mgrItems.map(item => (
-            <div key={item.id} style={{ padding: "8px 0", borderBottom: "1px solid #fde68a" }}>
-              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
-                <div style={{ flex: 1, fontSize: 13, color: "#1c1c1c", lineHeight: 1.4 }}>
-                  {item.item_text}
-                  {item.due_date && <span style={{ marginLeft: 8, fontSize: 11, color: "#92400e" }}>{item.due_date}</span>}
-                </div>
-                <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                  <button onClick={() => handle("approve", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#1c1c1c", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
-                  <button onClick={() => handle("allow", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#1c1c1c", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Allow</button>
-                  <button onClick={() => handle("decline", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#b45309", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Decline</button>
-                </div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
-                <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Reassign:</span>
-                <select
-                  value={reassigning[item.id] ?? item.manager_id}
-                  onChange={e => setReassigning(prev => ({ ...prev, [item.id]: e.target.value }))}
-                  style={{ fontSize: 11, padding: "2px 6px", border: "1px solid #b45309", borderRadius: 4, background: "#fff", color: "#1c1c1c", fontFamily: "'IBM Plex Mono', monospace" }}
-                >
-                  <option value="ceo">Sven (CEO)</option>
-                  {Object.entries(MANAGERS).map(([id, m]) => (
-                    <option key={id} value={id}>{m.label.split(" ")[0]}</option>
-                  ))}
-                </select>
-                {reassigning[item.id] && reassigning[item.id] !== item.manager_id && (
-                  <button onClick={() => handleReassign(item)} style={{ fontSize: 11, padding: "2px 10px", background: "#b45309", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Save</button>
-                )}
-              </div>
+      {items.map(item => {
+        const ov = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date || "" };
+        const mgrLabel = ov.managerId === "ceo" ? "Sven" : (MANAGERS[ov.managerId]?.label?.split(" ")[0] || ov.managerId);
+        return (
+          <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid #fde68a" }}>
+            <div style={{ fontSize: 13, color: "#1c1c1c", lineHeight: 1.4, marginBottom: 8 }}>{item.item_text}</div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Assign to:</span>
+              <select value={ov.managerId} onChange={e => setOverride(item.id, "managerId", e.target.value)} style={inputStyle}>
+                <option value="ceo">Sven (CEO)</option>
+                {Object.entries(MANAGERS).map(([id, m]) => (
+                  <option key={id} value={id}>{m.label.split(" ")[0]}</option>
+                ))}
+              </select>
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Due:</span>
+              <input type="date" value={ov.dueDate} onChange={e => setOverride(item.id, "dueDate", e.target.value)} style={{ ...inputStyle, padding: "2px 4px" }} />
+              <button onClick={() => handleApprove(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#1c1c1c", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
+              <button onClick={() => handleAllow(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#1c1c1c", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Allow</button>
+              <button onClick={() => handleDecline(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#b45309", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Decline</button>
             </div>
-          ))}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
