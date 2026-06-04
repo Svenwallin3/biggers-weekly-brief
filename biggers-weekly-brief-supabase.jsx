@@ -66,6 +66,9 @@ async function approveGranolaItem(id) {
 async function approveGranolaItemVisible(id) {
   try { await supabase.from("open_items").update({ added_by: "granola-approved" }).eq("id", id); } catch (e) { console.error(e); }
 }
+async function reassignGranolaItem(id, newManagerId) {
+  try { await supabase.from("open_items").update({ manager_id: newManagerId }).eq("id", id); } catch (e) { console.error(e); }
+}
 
 // ── SUPABASE: CEO NOTES ───────────────────────────────────────────────────────
 async function getCEONote(managerId) {
@@ -103,10 +106,10 @@ async function getAllSubsForManager(managerId) {
 
 // ── SUPABASE: DISMISSED ESCALATIONS ──────────────────────────────────────────
 async function getDismissedEscalations() {
-  try { const { data } = await supabase.from("dismissed_escalations").select("manager_id, week_key"); return data || []; } catch { return []; }
+  try { const { data, error } = await supabase.from("dismissed_escalations").select("manager_id, week_key"); if (error) { console.error("getDismissedEscalations error:", error); return []; } return data || []; } catch (e) { console.error("getDismissedEscalations exception:", e); return []; }
 }
 async function dismissEscalation(managerId, weekKey) {
-  try { await supabase.from("dismissed_escalations").upsert({ manager_id: managerId, week_key: weekKey }, { onConflict: "manager_id,week_key" }); } catch (e) { console.error(e); }
+  try { const { error } = await supabase.from("dismissed_escalations").upsert({ manager_id: managerId, week_key: weekKey }, { onConflict: "manager_id,week_key" }); if (error) console.error("dismissEscalation error:", error); } catch (e) { console.error("dismissEscalation exception:", e); }
 }
 
 // ── QUESTIONS ─────────────────────────────────────────────────────────────────
@@ -1280,6 +1283,7 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
 function GranolaQueue() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [reassigning, setReassigning] = useState({}); // itemId -> selectedManagerId
 
   useEffect(() => {
     getGranolaQueue().then(data => { setItems(data); setLoading(false); });
@@ -1290,6 +1294,14 @@ function GranolaQueue() {
     if (action === "approve") await approveGranolaItem(item.id);
     else if (action === "allow") await approveGranolaItemVisible(item.id);
     else if (action === "decline") await deleteOpenItem(item.id);
+  };
+
+  const handleReassign = async (item) => {
+    const newMgr = reassigning[item.id];
+    if (!newMgr || newMgr === item.manager_id) return;
+    await reassignGranolaItem(item.id, newMgr);
+    setItems(prev => prev.map(i => i.id === item.id ? { ...i, manager_id: newMgr } : i));
+    setReassigning(prev => { const next = { ...prev }; delete next[item.id]; return next; });
   };
 
   if (loading || items.length === 0) return null;
@@ -1312,15 +1324,32 @@ function GranolaQueue() {
             {MANAGERS[mgr]?.label || mgr}
           </div>
           {mgrItems.map(item => (
-            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0", borderBottom: "1px solid #fde68a" }}>
-              <div style={{ flex: 1, fontSize: 13, color: "#1c1c1c", lineHeight: 1.4 }}>
-                {item.item_text}
-                {item.due_date && <span style={{ marginLeft: 8, fontSize: 11, color: "#92400e" }}>{item.due_date}</span>}
+            <div key={item.id} style={{ padding: "8px 0", borderBottom: "1px solid #fde68a" }}>
+              <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                <div style={{ flex: 1, fontSize: 13, color: "#1c1c1c", lineHeight: 1.4 }}>
+                  {item.item_text}
+                  {item.due_date && <span style={{ marginLeft: 8, fontSize: 11, color: "#92400e" }}>{item.due_date}</span>}
+                </div>
+                <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+                  <button onClick={() => handle("approve", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#1c1c1c", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
+                  <button onClick={() => handle("allow", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#1c1c1c", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Allow</button>
+                  <button onClick={() => handle("decline", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#b45309", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Decline</button>
+                </div>
               </div>
-              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                <button onClick={() => handle("approve", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#1c1c1c", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
-                <button onClick={() => handle("allow", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#1c1c1c", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Allow</button>
-                <button onClick={() => handle("decline", item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#b45309", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Decline</button>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 6 }}>
+                <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Reassign:</span>
+                <select
+                  value={reassigning[item.id] ?? item.manager_id}
+                  onChange={e => setReassigning(prev => ({ ...prev, [item.id]: e.target.value }))}
+                  style={{ fontSize: 11, padding: "2px 6px", border: "1px solid #b45309", borderRadius: 4, background: "#fff", color: "#1c1c1c", fontFamily: "'IBM Plex Mono', monospace" }}
+                >
+                  {Object.entries(MANAGERS).map(([id, m]) => (
+                    <option key={id} value={id}>{m.label.split(" ")[0]}</option>
+                  ))}
+                </select>
+                {reassigning[item.id] && reassigning[item.id] !== item.manager_id && (
+                  <button onClick={() => handleReassign(item)} style={{ fontSize: 11, padding: "2px 10px", background: "#b45309", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Save</button>
+                )}
               </div>
             </div>
           ))}
