@@ -58,7 +58,7 @@ async function updateOpenItem(itemId, itemText) {
   try { await supabase.from("open_items").update({ item_text: itemText }).eq("id", itemId); } catch (e) { console.error(e); }
 }
 async function getGranolaQueue() {
-  try { const { data } = await supabase.from("open_items").select("*").eq("added_by", "granola").eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("open_items").select("*").in("added_by", ["granola", "telegram"]).eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function approveGranolaItem(id, managerId, dueDate) {
   try { await supabase.from("open_items").update({ added_by: "ceo", manager_id: managerId, due_date: dueDate || null }).eq("id", id); } catch (e) { console.error(e); }
@@ -226,17 +226,21 @@ const QUESTIONS = {
 
   kate: {
     kpis: [
-      { id: "ly_orders",      label: `Total Orders — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
-      { id: "ly_total_sales", label: `Total Delivery Sales — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
-      { id: "ly_avg_order",   label: `Avg Order Value — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
-      { id: "ly_fulfill",     label: `Fulfillment Rate % — ${PRIOR_YEAR_WEEK.label}`,     type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
-      { id: "ly_top_1",       label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,       type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
-      { id: "ly_top_2",       label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,   type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
-      { id: "ly_email1_open", label: `Email 1 Open Rate % — Prior Week (${PRIOR_WEEK.label})`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
-      { id: "ly_email1_ctr",  label: `Email 1 CTR % — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
-      { id: "ly_email2_open", label: `Email 2 Open Rate % — Prior Week (${PRIOR_WEEK.label})`,    type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent last week. Open rate. e.g. 28" },
-      { id: "ly_email2_ctr",  label: `Email 2 CTR % — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
-      { id: "ly_cb_cogs",     label: `Est. CB Inventory Cost Used — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
+      { id: "ly_orders",        label: `Total Orders — ${PRIOR_WEEK.label}`,               type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
+      { id: "ly_total_sales",   label: `Total Delivery Sales — ${PRIOR_WEEK.label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
+      { id: "ly_avg_order",     label: `Avg Order Value — ${PRIOR_WEEK.label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
+      { id: "ly_fulfill",       label: `Fulfillment Rate % — ${PRIOR_WEEK.label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
+      { id: "ly_top_1",         label: `Top Selling Item — ${PRIOR_WEEK.label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
+      { id: "ly_top_2",         label: `2nd Top Selling Item — ${PRIOR_WEEK.label}`,       type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
+      { id: "ly_new_customers", label: `New Customers — ${PRIOR_WEEK.label}`,              type: "number", placeholder: "Shopify → Customers → filter by 'First order date' set to the prior week date range above. Count results. These are customers whose very first order ever was placed that week. e.g. 4" },
+      { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_WEEK.label}`,      type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders that week. e.g. 6.2" },
+      { id: "ly_email_revenue", label: `Revenue from Emails — ${PRIOR_WEEK.label}`,        type: "number", placeholder: "Shopify → Marketing → Campaigns. Find all campaigns sent last week. Sum the 'Revenue' column across those campaigns. e.g. 480" },
+      { id: "ly_top_category",  label: `Top Category by Revenue — ${PRIOR_WEEK.label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to prior week. Top category by total revenue. e.g. Produce" },
+      { id: "ly_email1_open",   label: `Email 1 Open Rate % — ${PRIOR_WEEK.label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
+      { id: "ly_email1_ctr",    label: `Email 1 CTR % — ${PRIOR_WEEK.label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
+      { id: "ly_email2_open",   label: `Email 2 Open Rate % — ${PRIOR_WEEK.label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent last week. Open rate. e.g. 28" },
+      { id: "ly_email2_ctr",    label: `Email 2 CTR % — ${PRIOR_WEEK.label}`,             type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
+      { id: "ly_cb_cogs",       label: `Est. CB Inventory Cost Used — ${PRIOR_WEEK.label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did 19 orders at $86.84 average. Strawberries were the top seller and we have the same product available now. Last year I did not lead the email with a specific bundle. This week I am opening with a strawberry and kitchen item bundle and sending Email 1 on Wednesday at 10am instead of Thursday. Target is 24 orders at $90 average.", bad: "Should be a decent week. Will try to beat last year." },
@@ -256,11 +260,12 @@ const QUESTIONS = {
       ...LEADERSHIP,
     ],
     monthly: [
-      { id: "cohort_first_time", label: "First-Time Buyers This Month", type: "number", placeholder: "Shopify → Customers → Export customer list. Filter: first order date = this month. Count them. e.g. 8" },
-      { id: "cohort_loyalists", label: "Active Loyalists This Month (2+ orders in last 90 days)", type: "number", placeholder: "Shopify → Customers → Filter by order count 2 or more, last order within 90 days. Count them. e.g. 34" },
-      { id: "cohort_occasional", label: "Occasional Users This Month (1 order in last 90 days, prior history exists)", type: "number", placeholder: "Shopify → Customers → Filter: 1 order in last 90 days AND total orders more than 1. Count them. e.g. 19" },
-      { id: "cohort_lapsed", label: "Lapsed Customers This Month (last order 90+ days ago)", type: "number", placeholder: "Shopify → Customers → Filter: last order date older than 90 days. Count them. Flag anyone over 120 days. e.g. 12" },
-      { id: "cohort_action", label: "What action are you taking this month on each customer bucket?", type: "textarea", good: "First-time: Follow-up email within 2 weeks with a seasonal product hook. Loyalists: Nothing, they are healthy. Occasional: Email tied to a product they ordered before when it comes back in season. Lapsed: One personal reach-out referencing their order history. No response after 2 weeks, move to general newsletter list.", bad: "Will send emails to people who have not ordered in a while." },
+      { id: "cohort_loyalists", label: "Loyalists — 2+ orders in last 30 days", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is in the last 30 days. Count results. e.g. 18" },
+      { id: "cohort_active", label: "Active — 2+ orders in last 90 days, most recent within 30 days, fewer than 2 in last 30 days", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is in the last 30 days AND 'Number of orders' in last 30 days is less than 2. Count results. e.g. 24" },
+      { id: "cohort_warming", label: "Warming — 2+ orders in last 90 days, most recent 31–60 days ago", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is between 31 and 60 days ago. Count results. e.g. 11" },
+      { id: "cohort_lapsed", label: "Lapsed — last order 61–120 days ago", type: "number", placeholder: "Shopify → Customers → filter 'Last order date' is between 61 and 120 days ago. Count results. e.g. 9" },
+      { id: "cohort_f2s_rate", label: "First-to-Second Rate — % of first-time buyers from 30–60 days ago who placed a second order", type: "number", placeholder: "Shopify → Customers → filter 'First order date' is between 30 and 60 days ago. Count total (A). Then filter same group AND 'Number of orders' is greater than or equal to 2. Count that subset (B). Divide B by A and multiply by 100. e.g. 38" },
+      { id: "cohort_action", label: "What action are you taking this month on each customer bucket?", type: "textarea", good: "Loyalists: No action needed, they are healthy. Active: Seasonal product email tied to something they have ordered before. Warming: Personal reach-out referencing their last order and what is in season now. Lapsed: One targeted email with a specific product hook. No response in two weeks, move to general newsletter. F2S: Review which first-time buyers have not returned and add them to the warming outreach list.", bad: "Will send emails to people who have not ordered in a while." },
       { id: "list_growth", label: "Net email list change this month (new subscribers minus unsubscribes)", type: "number", placeholder: "Shopify Email → Subscribers. Compare this month's total to last month's total. e.g. +14" },
     ],
   },
@@ -966,12 +971,12 @@ function ManagerForm({ id, onLogout }) {
       {step === 0 && (
         <div>
           <div className="bench-banner">
-            <div className="bench-title">Prior Year Benchmark Window</div>
-            <div className="bench-dates">{PRIOR_YEAR_WEEK.label}</div>
+            <div className="bench-title">{id === "kate" ? "Prior Week Benchmark Window" : "Prior Year Benchmark Window"}</div>
+            <div className="bench-dates">{id === "kate" ? PRIOR_WEEK.label : PRIOR_YEAR_WEEK.label}</div>
             <div className="bench-desc">Pull all numbers below from this exact date range. Every field label shows you where to find it in your system.</div>
           </div>
           <div className="sec">
-            <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">Same Week Last Year — Benchmark Numbers</div><div className="sec-desc">These give you and the CEO a clear target for the week ahead.</div></div></div>
+            <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">{id === "kate" ? "Prior Week — Benchmark Numbers" : "Same Week Last Year — Benchmark Numbers"}</div><div className="sec-desc">These give you and the CEO a clear target for the week ahead.</div></div></div>
             {qs.kpis.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
           </div>
           <button className="btn" onClick={() => setStep(1)}>Next: Performance & Plan →</button>
@@ -1243,19 +1248,20 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${Number(s[key]).toLocaleString()}` : `${s[key]}${prefix}`}</div></div>
                 ) : null)}
               </div>
-              {(s.cohort_first_time || s.cohort_loyalists) && (
+              {(s.cohort_loyalists || s.cohort_active || s.cohort_warming || s.cohort_lapsed || s.cohort_f2s_rate) && (
                 <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
                   <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Monthly Customer Cohort</div>
                   <div className="cohort-grid">
-                    {s.cohort_first_time && <div className="kpi"><div className="kpi-lbl">First-Time Buyers</div><div className="kpi-val">{s.cohort_first_time}</div></div>}
-                    {s.cohort_loyalists && <div className="kpi"><div className="kpi-lbl">Active Loyalists</div><div className="kpi-val">{s.cohort_loyalists}</div></div>}
-                    {s.cohort_occasional && <div className="kpi"><div className="kpi-lbl">Occasional</div><div className="kpi-val">{s.cohort_occasional}</div></div>}
-                    {s.cohort_lapsed && <div className="kpi"><div className="kpi-lbl">Lapsed</div><div className="kpi-val" style={{ color: "var(--warn)" }}>{s.cohort_lapsed}</div></div>}
+                    {s.cohort_loyalists && <div className="kpi"><div className="kpi-lbl">Loyalists</div><div className="kpi-val">{s.cohort_loyalists}</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 4, lineHeight: 1.4 }}>2+ orders in last 30 days</div></div>}
+                    {s.cohort_active && <div className="kpi"><div className="kpi-lbl">Active</div><div className="kpi-val">{s.cohort_active}</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 4, lineHeight: 1.4 }}>2+ orders in last 90 days, most recent within 30 days, fewer than 2 in last 30</div></div>}
+                    {s.cohort_warming && <div className="kpi"><div className="kpi-lbl">Warming</div><div className="kpi-val">{s.cohort_warming}</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 4, lineHeight: 1.4 }}>2+ orders in last 90 days, most recent 31–60 days ago</div></div>}
+                    {s.cohort_lapsed && <div className="kpi"><div className="kpi-lbl">Lapsed</div><div className="kpi-val" style={{ color: "var(--warn)" }}>{s.cohort_lapsed}</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 4, lineHeight: 1.4 }}>Last order 61–120 days ago</div></div>}
+                    {s.cohort_f2s_rate && <div className="kpi"><div className="kpi-lbl">First-to-Second Rate</div><div className="kpi-val">{s.cohort_f2s_rate}%</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 4, lineHeight: 1.4 }}>% of first-time buyers from 30–60 days ago who placed a 2nd order</div></div>}
                   </div>
                   {s.cohort_action && <div style={{ marginTop: 10 }}><div className="r-lbl">Retention Actions</div><div className="r-text">{s.cohort_action}</div></div>}
                 </div>
               )}
-              {allQs.filter(q => s[q.id] && !["cohort_first_time","cohort_loyalists","cohort_occasional","cohort_lapsed","cohort_action","list_growth"].includes(q.id)).map(q => (
+              {allQs.filter(q => s[q.id] && !["cohort_loyalists","cohort_active","cohort_warming","cohort_lapsed","cohort_f2s_rate","cohort_action","list_growth"].includes(q.id)).map(q => (
                 <div key={q.id} className="r-block">
                   <div className="r-q">{q.label}</div>
                   {q.type === "select" ? <div className="r-text" style={{ fontWeight: 600 }}>{s[q.id]}</div> : <div className="r-text">{s[q.id]}</div>}
@@ -1328,13 +1334,17 @@ function GranolaQueue() {
   return (
     <div style={{ border: "2px solid #b45309", borderRadius: 8, padding: "16px 18px", marginBottom: 24, background: "#fffbeb" }}>
       <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#92400e", marginBottom: 12 }}>
-        Granola Queue — {items.length} pending approval
+        Pending Your Review — {items.length} pending approval
       </div>
       {items.map(item => {
         const ov = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date || "" };
         const mgrLabel = ov.managerId === "ceo" ? "Sven" : (MANAGERS[ov.managerId]?.label?.split(" ")[0] || ov.managerId);
+        const sourceLabel = item.added_by === "telegram" ? "Telegram" : "Granola";
         return (
           <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid #fde68a" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", padding: "2px 7px", borderRadius: 3, background: item.added_by === "telegram" ? "#dbeafe" : "#fde68a", color: item.added_by === "telegram" ? "#1e40af" : "#92400e" }}>{sourceLabel}</span>
+            </div>
             <div style={{ fontSize: 13, color: "#1c1c1c", lineHeight: 1.4, marginBottom: 8 }}>{item.item_text}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Assign to:</span>
