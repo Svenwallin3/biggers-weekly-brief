@@ -54,8 +54,11 @@ async function uncompleteOpenItem(itemId) {
 async function deleteOpenItem(itemId) {
   try { await supabase.from("open_items").delete().eq("id", itemId); } catch (e) { console.error(e); }
 }
-async function updateOpenItem(itemId, itemText) {
-  try { await supabase.from("open_items").update({ item_text: itemText }).eq("id", itemId); } catch (e) { console.error(e); }
+async function updateOpenItem(itemId, itemText, dueDate) {
+  const fields = {};
+  if (itemText !== undefined) fields.item_text = itemText;
+  if (dueDate !== undefined) fields.due_date = dueDate || null;
+  try { await supabase.from("open_items").update(fields).eq("id", itemId); } catch (e) { console.error(e); }
 }
 async function getGranolaQueue() {
   try { const { data } = await supabase.from("open_items").select("*").in("added_by", ["granola", "telegram"]).eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
@@ -102,6 +105,16 @@ async function getAllSubsForManager(managerId) {
   const { data, error } = await supabase.from("submissions").select("id, week_key, data, created_at").eq("manager_id", managerId).order("week_key", { ascending: false });
   if (error) return [];
   return data || [];
+}
+
+// ── SUPABASE: STRATEGIC THREADS ──────────────────────────────────────────────
+async function getStrategicThreads() {
+  try { const { data } = await supabase.from("strategic_threads").select("*").in("status", ["active", "paused"]).order("status", { ascending: true }).order("updated_at", { ascending: false }); return data || []; } catch { return []; }
+}
+async function addStrategicThread(title, description, openQuestions, horizon) {
+  try { const { data, error } = await supabase.from("strategic_threads").insert({ title, description: description || null, open_questions: openQuestions || null, horizon: horizon || "long_term", status: "active", source: "manual" }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
+async function updateStrategicThread(id, updates) {
+  try { await supabase.from("strategic_threads").update({ ...updates, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
 
 // ── SUPABASE: DISMISSED ESCALATIONS ──────────────────────────────────────────
@@ -527,6 +540,35 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .confirm-modal-btns button{padding:8px 18px;border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:11px;cursor:pointer;text-transform:uppercase;letter-spacing:.05em;border:none}
 .read-only-view{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:20px;margin-top:16px}
 .read-only-title{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:var(--accent);margin-bottom:16px;font-weight:500}
+.st-card{background:#fff;border:2px solid #c4b5e8;border-left:5px solid #6b4fbb;border-radius:6px;margin-bottom:16px;overflow:hidden}
+.st-head{padding:14px 18px;background:#f5f0ff;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.st-title{font-family:'Playfair Display',serif;font-size:17px;font-weight:700;color:#2d1a6e;margin-bottom:4px}
+.st-badges{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.st-badge{font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;padding:3px 8px;border-radius:3px}
+.st-badge-active{background:#ceebc3;color:#1a4a0e}
+.st-badge-paused{background:var(--gold-light);color:var(--gold)}
+.st-badge-near{background:#dff0ff;color:#1a3570}
+.st-badge-long{background:#f0e8ff;color:#6b4fbb}
+.st-body{padding:18px}
+.st-section{margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid #ede8fa}
+.st-section:last-child{border-bottom:none;margin-bottom:0;padding-bottom:0}
+.st-section-lbl{font-family:'IBM Plex Mono',monospace;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:#8a7ab0;margin-bottom:5px}
+.st-section-text{font-size:14px;color:var(--ink2);line-height:1.65}
+.st-advisor{background:#f5f0ff;border-radius:4px;padding:10px 14px;font-size:13px;color:#2d1a6e;line-height:1.6;font-style:italic}
+.st-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid #ede8fa}
+.st-btn{padding:6px 14px;font-family:'IBM Plex Mono',monospace;font-size:10px;border-radius:3px;border:1px solid;cursor:pointer;text-transform:uppercase;letter-spacing:.05em;transition:all .15s}
+.st-btn-pause{border-color:var(--gold);color:var(--gold);background:#fff}.st-btn-pause:hover{background:var(--gold-light)}
+.st-btn-close{border-color:var(--border-strong);color:var(--ink4);background:#fff}.st-btn-close:hover{border-color:var(--warn);color:var(--warn)}
+.st-btn-open{border-color:#6b4fbb;color:#6b4fbb;background:#fff}.st-btn-open:hover{background:#f5f0ff}
+.st-add-panel{background:#f5f0ff;border:2px dashed #c4b5e8;border-radius:6px;padding:20px;margin-bottom:20px}
+.st-input{width:100%;padding:10px 12px;border:1px solid #c4b5e8;border-radius:4px;font-family:'Source Sans 3',sans-serif;font-size:14px;color:var(--ink);background:#fff;outline:none;margin-bottom:10px}
+.st-input:focus{border-color:#6b4fbb;box-shadow:0 0 0 3px rgba(107,79,187,.1)}
+.st-textarea{width:100%;padding:10px 12px;border:1px solid #c4b5e8;border-radius:4px;font-family:'Source Sans 3',sans-serif;font-size:14px;color:var(--ink);background:#fff;outline:none;resize:vertical;min-height:70px;line-height:1.5;margin-bottom:10px}
+.st-textarea:focus{border-color:#6b4fbb;box-shadow:0 0 0 3px rgba(107,79,187,.1)}
+.st-add-btn{padding:10px 20px;background:#6b4fbb;color:#fff;border:none;border-radius:4px;font-family:'IBM Plex Mono',monospace;font-size:11px;cursor:pointer;text-transform:uppercase;letter-spacing:.06em;transition:background .15s}
+.st-add-btn:hover{background:#5a3ea8}.st-add-btn:disabled{opacity:.5;cursor:not-allowed}
+.st-empty{text-align:center;padding:48px 20px;color:#8a7ab0;font-size:14px}
+.st-updated{font-family:'IBM Plex Mono',monospace;font-size:9px;color:#8a7ab0;margin-top:4px}
 @media(max-width:620px){
   .kpi-grid{grid-template-columns:1fr 1fr}
   .cohort-grid{grid-template-columns:1fr 1fr}
@@ -1082,7 +1124,7 @@ function SubModal({ sub, mgrLabel, onClose }) {
 }
 
 // ── CEO OI MANAGER CARD ───────────────────────────────────────────────────────
-function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemDue, setNewItemDue, newItemErr, devFocuses, setDevFocuses, focusSaved, ceoNotes, setCeoNotes, noteSaved, handleToggleOI, handleDeleteOI, handleAddOI, handleSaveDevFocus, handleSaveCEONote }) {
+function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemDue, setNewItemDue, newItemErr, devFocuses, setDevFocuses, focusSaved, ceoNotes, setCeoNotes, noteSaved, handleToggleOI, handleDeleteOI, handleAddOI, handleSaveDevFocus, handleSaveCEONote, handleUpdateOI }) {
   const m = MANAGERS[id];
   const items = allOpenItems[id] || [];
   const [expanded, setExpanded] = useState(false);
@@ -1090,6 +1132,7 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
   const [confirm, setConfirm] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
+  const [editDue, setEditDue] = useState("");
   const today = new Date().toISOString().split("T")[0];
 
   const active = sortItems(items.filter(i => !i.completed));
@@ -1108,9 +1151,9 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
 
   const handleOIEditSave = async (itemId) => {
     if (!editText.trim()) return;
-    await updateOpenItem(itemId, editText.trim());
-    setEditingId(null);
-    setEditText("");
+    await updateOpenItem(itemId, editText.trim(), editDue || undefined);
+    if (handleUpdateOI) handleUpdateOI(id, itemId, { item_text: editText.trim(), ...(editDue ? { due_date: editDue } : {}) });
+    setEditingId(null); setEditText(""); setEditDue("");
   };
 
   return (
@@ -1149,15 +1192,19 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
                 <div className="oi-check" onClick={() => !isEditing && handleCheckClick(item)} style={{ cursor: "pointer" }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   {isEditing ? (
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      <input type="text" value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleOIEditSave(item.id); if (e.key === "Escape") { setEditingId(null); setEditText(""); } }} autoFocus style={{ flex: 1, padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
-                      <button onClick={() => handleOIEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
-                      <button onClick={() => { setEditingId(null); setEditText(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                      <input type="text" value={editText} onChange={e => setEditText(e.target.value)} autoFocus style={{ width: "100%", padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
+                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                        <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Due date</label>
+                        <input type="date" value={editDue} onChange={e => setEditDue(e.target.value)} style={{ padding: "4px 7px", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink)", background: "#fff", outline: "none" }} />
+                        <button onClick={() => handleOIEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
+                        <button onClick={() => { setEditingId(null); setEditText(""); setEditDue(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                      </div>
                     </div>
                   ) : (
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <div className="ceo-oi-text" style={{ flex: 1 }}>{item.item_text}</div>
-                      <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
+                      <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); setEditDue(item.due_date || ""); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
                     </div>
                   )}
                   <div className="oi-meta" style={{ marginTop: 3 }}>
@@ -1380,6 +1427,7 @@ function CEOTaskList() {
   const [confirm, setConfirm] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
+  const [editDue, setEditDue] = useState("");
   const today = new Date().toISOString().split("T")[0];
 
   useEffect(() => { (async () => { setItems(await getOpenItems("ceo")); setLoading(false); })(); }, []);
@@ -1391,9 +1439,9 @@ function CEOTaskList() {
   };
   const handleCEOEditSave = async (itemId) => {
     if (!editText.trim()) return;
-    await updateOpenItem(itemId, editText.trim());
-    setItems(prev => prev.map(i => i.id === itemId ? { ...i, item_text: editText.trim() } : i));
-    setEditingId(null); setEditText("");
+    await updateOpenItem(itemId, editText.trim(), editDue || undefined);
+    setItems(prev => prev.map(i => i.id === itemId ? { ...i, item_text: editText.trim(), ...(editDue ? { due_date: editDue } : {}) } : i));
+    setEditingId(null); setEditText(""); setEditDue("");
   };
   const handleAdd = async () => {
     if (!newText.trim()) { setAddErr("Enter a task."); return; }
@@ -1430,15 +1478,19 @@ function CEOTaskList() {
               <div className="oi-check" onClick={() => !isEditing && handleCheckClick(item)} style={{ cursor: "pointer" }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 {isEditing ? (
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    <input type="text" value={editText} onChange={e => setEditText(e.target.value)} onKeyDown={e => { if (e.key === "Enter") handleCEOEditSave(item.id); if (e.key === "Escape") { setEditingId(null); setEditText(""); } }} autoFocus style={{ flex: 1, padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
-                    <button onClick={() => handleCEOEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
-                    <button onClick={() => { setEditingId(null); setEditText(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                    <input type="text" value={editText} onChange={e => setEditText(e.target.value)} autoFocus style={{ width: "100%", padding: "5px 8px", border: "1px solid var(--accent)", borderRadius: 3, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", outline: "none" }} />
+                    <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Due date</label>
+                      <input type="date" value={editDue} onChange={e => setEditDue(e.target.value)} style={{ padding: "4px 7px", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink)", background: "#fff", outline: "none" }} />
+                      <button onClick={() => handleCEOEditSave(item.id)} style={{ padding: "4px 10px", background: "var(--accent)", color: "#fff", border: "none", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Save</button>
+                      <button onClick={() => { setEditingId(null); setEditText(""); setEditDue(""); }} style={{ padding: "4px 8px", background: "var(--surface)", color: "var(--ink3)", border: "1px solid var(--border)", borderRadius: 3, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, cursor: "pointer" }}>Cancel</button>
+                    </div>
                   </div>
                 ) : (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <div className="ceo-oi-text" style={{ flex: 1 }}>{item.item_text}</div>
-                    <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
+                    <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); setEditDue(item.due_date || ""); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
                   </div>
                 )}
                 <div className="oi-meta" style={{ marginTop: 3 }}><DaysChip item={item} /></div>
@@ -1497,7 +1549,13 @@ function Dashboard({ onLogout }) {
   const [manageDeleting, setManageDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [dismissConfirm, setDismissConfirm] = useState(null); // {id, weekKey, text}
+  const [dismissConfirm, setDismissConfirm] = useState(null);
+  const [threads, setThreads] = useState([]);
+  const [threadsLoading, setThreadsLoading] = useState(true);
+  const [addThreadOpen, setAddThreadOpen] = useState(false);
+  const [newThread, setNewThread] = useState({ title: "", description: "", openQuestions: "", horizon: "long_term" });
+  const [addingThread, setAddingThread] = useState(false);
+  const [addThreadErr, setAddThreadErr] = useState("");
 
   const loadSubs = async (weekKey) => { setLoading(true); const data = await getAllForWeek(weekKey); setSubs(data); setLoading(false); };
   const loadOpenItems = async () => {
@@ -1527,8 +1585,21 @@ function Dashboard({ onLogout }) {
     setDismissedEsc(new Set(rows.map(r => `${r.manager_id}|${r.week_key}`)));
   };
 
+  const loadThreads = async () => { setThreadsLoading(true); setThreads(await getStrategicThreads()); setThreadsLoading(false); };
+  const handleAddThread = async () => {
+    if (!newThread.title.trim()) { setAddThreadErr("Title is required."); return; }
+    setAddingThread(true); setAddThreadErr("");
+    const t = await addStrategicThread(newThread.title.trim(), newThread.description.trim(), newThread.openQuestions.trim(), newThread.horizon);
+    if (t) { setThreads(prev => [t, ...prev]); setNewThread({ title: "", description: "", openQuestions: "", horizon: "long_term" }); setAddThreadOpen(false); }
+    setAddingThread(false);
+  };
+  const handleThreadStatus = async (id, status) => {
+    await updateStrategicThread(id, { status });
+    setThreads(prev => status === "closed" ? prev.filter(t => t.id !== id) : prev.map(t => t.id === id ? { ...t, status, updated_at: new Date().toISOString() } : t));
+  };
+
   useEffect(() => { loadSubs(selectedWeek); }, [selectedWeek]);
-  useEffect(() => { loadOpenItems(); loadCEONotes(); loadDevFocuses(); loadManagerSubs(); loadDismissed(); }, []);
+  useEffect(() => { loadOpenItems(); loadCEONotes(); loadDevFocuses(); loadManagerSubs(); loadDismissed(); loadThreads(); }, []);
 
   const handleWeekChange = (e) => { const opt = WEEK_OPTIONS.find(w => w.key === e.target.value); setSelectedWeek(opt.key); setSelectedWeekLabel(opt.label); };
 
@@ -1586,6 +1657,10 @@ function Dashboard({ onLogout }) {
     await dismissEscalation(id, weekKey);
     setDismissedEsc(prev => new Set([...prev, `${id}|${weekKey}`]));
     setDismissConfirm(null);
+  };
+
+  const handleUpdateOI = (managerId, itemId, fields) => {
+    setAllOpenItems(prev => ({ ...prev, [managerId]: prev[managerId].map(i => i.id === itemId ? { ...i, ...fields } : i) }));
   };
 
   const handleManageDelete = async (managerId, weekKey) => {
@@ -1654,7 +1729,7 @@ function Dashboard({ onLogout }) {
       </div>
 
       <div className="dash-tabs">
-        {[["overview","Overview"],["openitems","Action Items"],["submissions","Brief Submissions"],["manage","Manage"]].map(([k, l]) => (
+        {[["overview","Overview"],["openitems","Action Items"],["submissions","Brief Submissions"],["strategy","Ownership Strategy"],["manage","Manage"]].map(([k, l]) => (
           <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1708,7 +1783,7 @@ function Dashboard({ onLogout }) {
                 devFocuses={devFocuses} setDevFocuses={setDevFocuses} focusSaved={focusSaved}
                 ceoNotes={ceoNotes} setCeoNotes={setCeoNotes} noteSaved={noteSaved}
                 handleToggleOI={handleToggleOI} handleDeleteOI={handleDeleteOI} handleAddOI={handleAddOI}
-                handleSaveDevFocus={handleSaveDevFocus} handleSaveCEONote={handleSaveCEONote}
+                handleSaveDevFocus={handleSaveDevFocus} handleSaveCEONote={handleSaveCEONote} handleUpdateOI={handleUpdateOI}
               />
             ))
           )}
@@ -1717,6 +1792,70 @@ function Dashboard({ onLogout }) {
 
       {tab === "submissions" && (
         <div>{Object.keys(MANAGERS).map(id => <MgrBriefCard key={id} id={id} sub={subs[id]} selectedWeek={selectedWeek} ceoNotes={ceoNotes} setCeoNotes={setCeoNotes} noteSaved={noteSaved} handleSaveCEONote={handleSaveCEONote} />)}</div>
+      )}
+
+      {tab === "strategy" && (
+        <div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+            <div>
+              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, color: "var(--ink)" }}>Ownership Strategy</div>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", marginTop: 3 }}>Persistent threads — surface in the Wednesday ownership meeting agenda</div>
+            </div>
+            <button className="st-add-btn" onClick={() => { setAddThreadOpen(o => !o); setAddThreadErr(""); }}>{addThreadOpen ? "Cancel" : "+ Add Thread"}</button>
+          </div>
+
+          {addThreadOpen && (
+            <div className="st-add-panel">
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "#6b4fbb", marginBottom: 14, fontWeight: 500 }}>New Strategic Thread</div>
+              {addThreadErr && <div style={{ color: "var(--warn)", fontSize: 12, marginBottom: 8 }}>{addThreadErr}</div>}
+              <input className="st-input" placeholder="Thread title (e.g. New Location — Site Evaluation)" value={newThread.title} onChange={e => { setNewThread(p => ({ ...p, title: e.target.value })); setAddThreadErr(""); }} />
+              <textarea className="st-textarea" placeholder="Description / current context (optional)" value={newThread.description} onChange={e => setNewThread(p => ({ ...p, description: e.target.value }))} />
+              <textarea className="st-textarea" placeholder="Open questions ownership needs to answer (optional)" value={newThread.openQuestions} onChange={e => setNewThread(p => ({ ...p, openQuestions: e.target.value }))} />
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", textTransform: "uppercase", letterSpacing: ".08em" }}>Horizon</span>
+                  <select value={newThread.horizon} onChange={e => setNewThread(p => ({ ...p, horizon: e.target.value }))} style={{ padding: "6px 10px", border: "1px solid #c4b5e8", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink)", background: "#fff", outline: "none" }}>
+                    <option value="long_term">Long-term (months to years)</option>
+                    <option value="near_term">Near-term (weeks to months)</option>
+                  </select>
+                </div>
+                <button className="st-add-btn" onClick={handleAddThread} disabled={addingThread}>{addingThread ? "Adding..." : "Add Thread"}</button>
+              </div>
+            </div>
+          )}
+
+          {threadsLoading ? <div className="st-empty">Loading threads...</div> : threads.length === 0 ? (
+            <div className="st-empty">
+              <div style={{ fontSize: 28, marginBottom: 10 }}>🧵</div>
+              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, color: "#6b4fbb", marginBottom: 8 }}>No active threads</div>
+              <div style={{ fontSize: 14, lineHeight: 1.6 }}>Add one above, or send "add thread: [name]" to the Telegram bot.<br />The brief agent will also detect and propose threads automatically.</div>
+            </div>
+          ) : threads.map(t => (
+            <div key={t.id} className="st-card">
+              <div className="st-head">
+                <div style={{ flex: 1 }}>
+                  <div className="st-title">{t.title}</div>
+                  <div className="st-updated">Updated {new Date(t.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{t.source ? ` · via ${t.source}` : ""}</div>
+                </div>
+                <div className="st-badges">
+                  <span className={`st-badge ${t.status === "active" ? "st-badge-active" : "st-badge-paused"}`}>{t.status}</span>
+                  <span className={`st-badge ${t.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{t.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
+                </div>
+              </div>
+              <div className="st-body">
+                {t.description && <div className="st-section"><div className="st-section-lbl">Context</div><div className="st-section-text">{t.description}</div></div>}
+                {t.open_questions && <div className="st-section"><div className="st-section-lbl">Open Questions</div><div className="st-section-text">{t.open_questions}</div></div>}
+                {t.last_advisor_note && <div className="st-section"><div className="st-section-lbl">Latest Advisor Note</div><div className="st-advisor">{t.last_advisor_note}</div></div>}
+                <div className="st-actions">
+                  {t.status === "active"
+                    ? <button className="st-btn st-btn-pause" onClick={() => handleThreadStatus(t.id, "paused")}>Pause</button>
+                    : <button className="st-btn st-btn-open" onClick={() => handleThreadStatus(t.id, "active")}>Reactivate</button>}
+                  <button className="st-btn st-btn-close" onClick={() => { if (window.confirm(`Close "${t.title}"?`)) handleThreadStatus(t.id, "closed"); }}>Close Thread</button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
       {tab === "manage" && (
