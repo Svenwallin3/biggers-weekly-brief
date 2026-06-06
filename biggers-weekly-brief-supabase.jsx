@@ -16,9 +16,10 @@ const getWeekBounds = (date) => {
   return { monday, sunday };
 };
 const fmt = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-const THIS_WEEK = (() => { const b = getWeekBounds(new Date()); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
-const PRIOR_YEAR_WEEK = (() => { const py = new Date(); py.setDate(py.getDate() - 364); const b = getWeekBounds(py); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
-const PRIOR_WEEK = (() => { const pw = new Date(); pw.setDate(pw.getDate() - 7); const b = getWeekBounds(pw); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; })();
+const getEffectiveDate = () => { const now = new Date(); return now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; };
+const THIS_WEEK = () => { const b = getWeekBounds(getEffectiveDate()); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
+const PRIOR_YEAR_WEEK = () => { const base = getEffectiveDate(); const py = new Date(base); py.setDate(py.getDate() - 364); const b = getWeekBounds(py); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
+const PRIOR_WEEK = () => { const base = getEffectiveDate(); const pw = new Date(base); pw.setDate(pw.getDate() - 7); const b = getWeekBounds(pw); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
 const weekKeyFromMonday = (mon) => { const jan1 = new Date(mon.getFullYear(), 0, 1); const week = Math.ceil(((mon - jan1) / 86400000 + jan1.getDay() + 1) / 7); return `${mon.getFullYear()}-W${String(week).padStart(2, "0")}`; };
 const WEEK_KEY = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; return weekKeyFromMonday(getWeekBounds(base).monday); };
 const WEEK_LABEL = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; const b = getWeekBounds(base); return `${fmt(b.monday)} – ${fmt(b.sunday)}`; };
@@ -109,12 +110,17 @@ async function getAllSubsForManager(managerId) {
 
 // ── SUPABASE: STRATEGIC THREADS ──────────────────────────────────────────────
 async function getStrategicThreads() {
-  try { const { data } = await supabase.from("strategic_threads").select("*").in("status", ["active", "paused"]).order("status", { ascending: true }).order("updated_at", { ascending: false }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("strategic_threads").select("*").in("status", ["pending", "active", "paused", "closed"]).order("updated_at", { ascending: false }); return data || []; } catch { return []; }
 }
 async function addStrategicThread(title, description, openQuestions, horizon) {
   try { const { data, error } = await supabase.from("strategic_threads").insert({ title, description: description || null, open_questions: openQuestions || null, horizon: horizon || "long_term", status: "active", source: "manual" }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
+async function addPendingThread(title, description, openQuestions, horizon, source) {
+  try { const { data, error } = await supabase.from("strategic_threads").insert({ title, description: description || null, open_questions: openQuestions || null, horizon: horizon || "long_term", status: "pending", source: source || "manual" }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
 async function updateStrategicThread(id, updates) {
   try { await supabase.from("strategic_threads").update({ ...updates, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function deleteStrategicThread(id) {
+  try { await supabase.from("strategic_threads").delete().eq("id", id); } catch (e) { console.error(e); }
 }
 
 // ── SUPABASE: DISMISSED ESCALATIONS ──────────────────────────────────────────
@@ -162,14 +168,14 @@ const ONGOING_ISSUES_Q = {
 
 const MAINTENANCE_Q = { id: "maintenance", label: "Open maintenance or facility issues this week?", type: "textarea", placeholder: "Describe each issue and how long it has been open. Write 'none' if clear." };
 
-const QUESTIONS = {
+const QUESTIONS = () => ({
   tamara: {
     kpis: [
-      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK.label}`,             type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to the dates above. e.g. 11400" },
-      { id: "ly_labor_pct",  label: `Labor % — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same date range. e.g. 10.8" },
-      { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 312" },
-      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Clover → Reports → Sales Summary. Divide total sales by transaction count. e.g. 36.50" },
-      { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK.label}`, type: "text", placeholder: "Clover → Reports → Categories. e.g. Produce" },
+      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK().label}`,             type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to the dates above. e.g. 11400" },
+      { id: "ly_labor_pct",  label: `Labor % — ${PRIOR_YEAR_WEEK().label}`,           type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same date range. e.g. 10.8" },
+      { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 312" },
+      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK().label}`,   type: "number", placeholder: "Clover → Reports → Sales Summary. Divide total sales by transaction count. e.g. 36.50" },
+      { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK().label}`, type: "text", placeholder: "Clover → Reports → Categories. e.g. Produce" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $11,400 with labor at 10.8%. Blueberries drove it. We have the same product coming in Tuesday. I am front-loading the blueberry display on the east wall and briefing the team Monday morning to talk them up actively. My target is $12,500.", bad: "Last year was a pretty good week so we will try to match it." },
@@ -184,12 +190,12 @@ const QUESTIONS = {
 
   quinn: {
     kpis: [
-      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK.label}`,                     type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to dates above. e.g. 6800" },
-      { id: "ly_labor_pct",  label: `Labor % excluding Maya — ${PRIOR_YEAR_WEEK.label}`,    type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same dates. Subtract Maya's hours manually. e.g. 13.2" },
-      { id: "ly_maya_hours", label: `Maya's Hours — ${PRIOR_YEAR_WEEK.label}`,              type: "number", placeholder: "Homebase → Reports → Employee Hours. Filter by Maya's name. e.g. 16" },
-      { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 198" },
-      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK.label}`,           type: "number", placeholder: "Clover total sales divided by transaction count. e.g. 34.00" },
-      { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK.label}`,      type: "text",   placeholder: "Clover → Reports → Categories. e.g. Plants" },
+      { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK().label}`,                     type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to dates above. e.g. 6800" },
+      { id: "ly_labor_pct",  label: `Labor % excluding Maya — ${PRIOR_YEAR_WEEK().label}`,    type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same dates. Subtract Maya's hours manually. e.g. 13.2" },
+      { id: "ly_maya_hours", label: `Maya's Hours — ${PRIOR_YEAR_WEEK().label}`,              type: "number", placeholder: "Homebase → Reports → Employee Hours. Filter by Maya's name. e.g. 16" },
+      { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK().label}`,         type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 198" },
+      { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK().label}`,           type: "number", placeholder: "Clover total sales divided by transaction count. e.g. 34.00" },
+      { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK().label}`,      type: "text",   placeholder: "Clover → Reports → Categories. e.g. Plants" },
       { id: "maintenance",   label: "Open maintenance or facility issues this week?",        type: "textarea", placeholder: "Describe each issue and how long it has been open. Write 'none' if clear." },
     ],
     narrative: [
@@ -204,11 +210,11 @@ const QUESTIONS = {
 
   mason: {
     kpis: [
-      { id: "ly_bar_sales",    label: `Bar Sales — ${PRIOR_YEAR_WEEK.label}`,          type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 2900" },
-      { id: "ly_labor_pct",    label: `Bar Labor % — ${PRIOR_YEAR_WEEK.label}`,        type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 21" },
-      { id: "ly_events",       label: `Events or Music Nights Run — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "How many paid or scheduled events ran that week. e.g. 2" },
-      { id: "ly_top_seller",   label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,   type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Local IPA" },
-      { id: "ly_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_YEAR_WEEK.label}`,   type: "number", placeholder: "Add up that week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 24" },
+      { id: "ly_bar_sales",    label: `Bar Sales — ${PRIOR_YEAR_WEEK().label}`,          type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 2900" },
+      { id: "ly_labor_pct",    label: `Bar Labor % — ${PRIOR_YEAR_WEEK().label}`,        type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 21" },
+      { id: "ly_events",       label: `Events or Music Nights Run — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "How many paid or scheduled events ran that week. e.g. 2" },
+      { id: "ly_top_seller",   label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,   type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Local IPA" },
+      { id: "ly_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_YEAR_WEEK().label}`,   type: "number", placeholder: "Add up that week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 24" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $2,900 with two music nights. Same schedule this year. I am promoting Thursday Run Club on Instagram by Wednesday and putting a drink special on the board Friday open to capture early traffic. Target is $3,400.", bad: "Should be similar to last year. We will see how it goes." },
@@ -223,12 +229,12 @@ const QUESTIONS = {
       { id: "forward_bridge", label: "Is there anything you are going to do differently this week?", type: "textarea", hint: "If nothing, write 'none'", good: "Yes — I have been letting slow nights run without adjusting the floor. This week I am cutting one bar staff member early on nights where sales drop below $300 by 9pm instead of waiting until close.", bad: "Not really, things went well." },
     ],
     kpis: [
-      { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK.label}`,       type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
-      { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK.label}`,     type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
-      { id: "ly_sysco",         label: `Sysco Invoice Total — ${PRIOR_YEAR_WEEK.label}`, type: "number", placeholder: "Log in to Sysco.com → Order History. Find invoices from that week. Add them up. e.g. 1640" },
-      { id: "ly_usfoods",       label: `US Foods Invoice Total — ${PRIOR_YEAR_WEEK.label}`,type: "number", placeholder: "Log in to USFoods.com → My Orders → Order History. Find invoices from that week. Add them up. e.g. 580" },
-      { id: "ly_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_WEEK.label}`,         type: "number", placeholder: "Add Sysco + US Foods invoice totals. Divide by kitchen sales. Multiply by 100. e.g. 31" },
-      { id: "ly_top_seller",    label: `Top Selling Item — ${PRIOR_YEAR_WEEK.label}`,    type: "text",   placeholder: "Clover → Reports → Items. Filter kitchen category. e.g. Chicken Salad" },
+      { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
+      { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK().label}`,     type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
+      { id: "ly_sysco",         label: `Sysco Invoice Total — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "Log in to Sysco.com → Order History. Find invoices from that week. Add them up. e.g. 1640" },
+      { id: "ly_usfoods",       label: `US Foods Invoice Total — ${PRIOR_YEAR_WEEK().label}`,type: "number", placeholder: "Log in to USFoods.com → My Orders → Order History. Find invoices from that week. Add them up. e.g. 580" },
+      { id: "ly_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_WEEK().label}`,         type: "number", placeholder: "Add Sysco + US Foods invoice totals. Divide by kitchen sales. Multiply by 100. e.g. 31" },
+      { id: "ly_top_seller",    label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,    type: "text",   placeholder: "Clover → Reports → Items. Filter kitchen category. e.g. Chicken Salad" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $3,800 with food cost at 31%. Chicken salad was the top seller because it was peak summer. Same product is available now. I am increasing batch size by 20% and adding a grab-and-go version to capture lunch traffic. Target is $4,200 with food cost under 30%.", bad: "Should be a similar week. Will try to do a little better." },
@@ -244,21 +250,21 @@ const QUESTIONS = {
 
   kate: {
     kpis: [
-      { id: "ly_orders",        label: `Total Orders — ${PRIOR_WEEK.label}`,               type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
-      { id: "ly_total_sales",   label: `Total Delivery Sales — ${PRIOR_WEEK.label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
-      { id: "ly_avg_order",     label: `Avg Order Value — ${PRIOR_WEEK.label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
-      { id: "ly_fulfill",       label: `Fulfillment Rate % — ${PRIOR_WEEK.label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
-      { id: "ly_top_1",         label: `Top Selling Item — ${PRIOR_WEEK.label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
-      { id: "ly_top_2",         label: `2nd Top Selling Item — ${PRIOR_WEEK.label}`,       type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
-      { id: "ly_new_customers", label: `New Customers — ${PRIOR_WEEK.label}`,              type: "number", placeholder: "Shopify → Customers → filter by 'First order date' set to the prior week date range above. Count results. These are customers whose very first order ever was placed that week. e.g. 4" },
-      { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_WEEK.label}`,      type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders that week. e.g. 6.2" },
-      { id: "ly_email_revenue", label: `Revenue from Emails — ${PRIOR_WEEK.label}`,        type: "number", placeholder: "Shopify → Marketing → Campaigns. Find all campaigns sent last week. Sum the 'Revenue' column across those campaigns. e.g. 480" },
-      { id: "ly_top_category",  label: `Top Category by Revenue — ${PRIOR_WEEK.label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to prior week. Top category by total revenue. e.g. Produce" },
-      { id: "ly_email1_open",   label: `Email 1 Open Rate % — ${PRIOR_WEEK.label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
-      { id: "ly_email1_ctr",    label: `Email 1 CTR % — ${PRIOR_WEEK.label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
-      { id: "ly_email2_open",   label: `Email 2 Open Rate % — ${PRIOR_WEEK.label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent last week. Open rate. e.g. 28" },
-      { id: "ly_email2_ctr",    label: `Email 2 CTR % — ${PRIOR_WEEK.label}`,             type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
-      { id: "ly_cb_cogs",       label: `Est. CB Inventory Cost Used — ${PRIOR_WEEK.label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
+      { id: "ly_orders",        label: `Total Orders — ${PRIOR_WEEK().label}`,               type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
+      { id: "ly_total_sales",   label: `Total Delivery Sales — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
+      { id: "ly_avg_order",     label: `Avg Order Value — ${PRIOR_WEEK().label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
+      { id: "ly_fulfill",       label: `Fulfillment Rate % — ${PRIOR_WEEK().label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
+      { id: "ly_top_1",         label: `Top Selling Item — ${PRIOR_WEEK().label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
+      { id: "ly_top_2",         label: `2nd Top Selling Item — ${PRIOR_WEEK().label}`,       type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
+      { id: "ly_new_customers", label: `New Customers — ${PRIOR_WEEK().label}`,              type: "number", placeholder: "Shopify → Customers → filter by 'First order date' set to the prior week date range above. Count results. These are customers whose very first order ever was placed that week. e.g. 4" },
+      { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_WEEK().label}`,      type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders that week. e.g. 6.2" },
+      { id: "ly_email_revenue", label: `Revenue from Emails — ${PRIOR_WEEK().label}`,        type: "number", placeholder: "Shopify → Marketing → Campaigns. Find all campaigns sent last week. Sum the 'Revenue' column across those campaigns. e.g. 480" },
+      { id: "ly_top_category",  label: `Top Category by Revenue — ${PRIOR_WEEK().label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to prior week. Top category by total revenue. e.g. Produce" },
+      { id: "ly_email1_open",   label: `Email 1 Open Rate % — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
+      { id: "ly_email1_ctr",    label: `Email 1 CTR % — ${PRIOR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
+      { id: "ly_email2_open",   label: `Email 2 Open Rate % — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent last week. Open rate. e.g. 28" },
+      { id: "ly_email2_ctr",    label: `Email 2 CTR % — ${PRIOR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
+      { id: "ly_cb_cogs",       label: `Est. CB Inventory Cost Used — ${PRIOR_WEEK().label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did 19 orders at $86.84 average. Strawberries were the top seller and we have the same product available now. Last year I did not lead the email with a specific bundle. This week I am opening with a strawberry and kitchen item bundle and sending Email 1 on Wednesday at 10am instead of Thursday. Target is 24 orders at $90 average.", bad: "Should be a decent week. Will try to beat last year." },
@@ -290,15 +296,15 @@ const QUESTIONS = {
 
   ashley: {
     kpis: [
-      { id: "ly_ig_reach",      label: `Instagram Reach — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range to last week's dates above. e.g. 3800" },
-      { id: "ly_ig_engage",     label: `Instagram Engagement Rate % — Prior Week (${PRIOR_WEEK.label})`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
-      { id: "ly_ig_follows",    label: `Follower Change — Prior Week (${PRIOR_WEEK.label})`,           type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of last week. e.g. +28" },
-      { id: "ly_profile_visits",label: `Profile Visits — Prior Week (${PRIOR_WEEK.label})`,            type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
-      { id: "ly_story_reach",   label: `Story Reach — Prior Week (${PRIOR_WEEK.label})`,               type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories last week. e.g. 880" },
-      { id: "ly_posts",         label: `Posts Published — Prior Week (${PRIOR_WEEK.label})`,           type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
-      { id: "ly_video_ratio",   label: `Video vs Still Ratio — Prior Week (${PRIOR_WEEK.label})`,      type: "text",   placeholder: "e.g. 2 video / 2 still" },
-      { id: "ly_email_open",    label: `Newsletter Open Rate % — Prior Week (${PRIOR_WEEK.label})`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent last week. Open rate in the campaign row. If no newsletter went out last week, write 'none'. e.g. 26" },
-      { id: "ly_email_ctr",     label: `Newsletter CTR % — Prior Week (${PRIOR_WEEK.label})`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. If no newsletter went out last week, write 'none'. e.g. 3.8" },
+      { id: "ly_ig_reach",      label: `Instagram Reach — Prior Week (${PRIOR_WEEK().label})`,          type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range to last week's dates above. e.g. 3800" },
+      { id: "ly_ig_engage",     label: `Instagram Engagement Rate % — Prior Week (${PRIOR_WEEK().label})`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
+      { id: "ly_ig_follows",    label: `Follower Change — Prior Week (${PRIOR_WEEK().label})`,           type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of last week. e.g. +28" },
+      { id: "ly_profile_visits",label: `Profile Visits — Prior Week (${PRIOR_WEEK().label})`,            type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
+      { id: "ly_story_reach",   label: `Story Reach — Prior Week (${PRIOR_WEEK().label})`,               type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories last week. e.g. 880" },
+      { id: "ly_posts",         label: `Posts Published — Prior Week (${PRIOR_WEEK().label})`,           type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
+      { id: "ly_video_ratio",   label: `Video vs Still Ratio — Prior Week (${PRIOR_WEEK().label})`,      type: "text",   placeholder: "e.g. 2 video / 2 still" },
+      { id: "ly_email_open",    label: `Newsletter Open Rate % — Prior Week (${PRIOR_WEEK().label})`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent last week. Open rate in the campaign row. If no newsletter went out last week, write 'none'. e.g. 26" },
+      { id: "ly_email_ctr",     label: `Newsletter CTR % — Prior Week (${PRIOR_WEEK().label})`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. If no newsletter went out last week, write 'none'. e.g. 3.8" },
       { id: "ly_list_size",     label: `Email List Size — Current`,           type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of today. e.g. 1840" },
     ],
     narrative: [
@@ -310,7 +316,7 @@ const QUESTIONS = {
     ],
     leadership: ASHLEY_LEADERSHIP,
   },
-};
+});
 
 // ── CSS ───────────────────────────────────────────────────────────────────────
 const S = `
@@ -574,6 +580,22 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
 .st-add-btn:hover{background:#5a3ea8}.st-add-btn:disabled{opacity:.5;cursor:not-allowed}
 .st-empty{text-align:center;padding:48px 20px;color:#8a7ab0;font-size:14px}
 .st-updated{font-family:'IBM Plex Mono',monospace;font-size:9px;color:#8a7ab0;margin-top:4px}
+.st-pending-card{background:#fff;border:2px solid #fbbf24;border-left:5px solid #d97706;border-radius:6px;margin-bottom:14px;overflow:hidden}
+.st-pending-head{padding:9px 16px;background:#fffbeb;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.st-pending-badge{font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;padding:3px 9px;border-radius:3px;background:#fef3c7;color:#92400e}
+.st-pending-body{padding:16px 18px}
+.st-group-header{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;background:var(--surface);border:1px solid var(--border);border-radius:4px;margin-bottom:12px;cursor:pointer;user-select:none}
+.st-group-label{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.12em;color:var(--ink3);font-weight:600}
+.st-group-count{font-family:'IBM Plex Mono',monospace;font-size:10px;color:var(--ink4)}
+.st-section-title{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.12em;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.st-btn-accept{border-color:var(--green);color:var(--green);background:#fff}.st-btn-accept:hover{background:var(--green-light)}
+.st-btn-delete{border-color:var(--warn);color:var(--warn);background:#fff}.st-btn-delete:hover{background:var(--warn-light)}
+.st-btn-convert{border-color:var(--blue);color:var(--blue);background:#fff}.st-btn-convert:hover{background:var(--blue-light)}
+.st-archived-card{background:var(--surface);border:1px solid var(--border);border-radius:6px;margin-bottom:8px;padding:14px 16px}
+.st-to-thread-btn{background:none;border:none;cursor:pointer;color:#8a7ab0;font-size:10px;font-family:'IBM Plex Mono',monospace;padding:2px 6px;border-radius:2px;white-space:nowrap;text-transform:uppercase;letter-spacing:.04em}
+.st-to-thread-btn:hover{color:#6b4fbb;background:#f5f0ff}
+.convert-modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:300;display:flex;align-items:center;justify-content:center;padding:20px}
+.convert-modal{background:#fff;border-radius:6px;padding:24px;max-width:420px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.2)}
 @media(max-width:620px){
   .kpi-grid{grid-template-columns:1fr 1fr}
   .cohort-grid{grid-template-columns:1fr 1fr}
@@ -745,7 +767,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
   const today = new Date().toISOString().split("T")[0];
 
   // Build read-only brief sections
-  const qs = QUESTIONS[managerId];
+  const qs = QUESTIONS()[managerId];
   const allBriefQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.monthly || []), ...(qs.leadership || [])] : [];
 
   return (
@@ -927,7 +949,7 @@ const DRAFT_KEY = (id) => `biggers_draft_${id}_${WEEK_KEY()}`;
 
 function ManagerForm({ id, onLogout }) {
   const mgr = MANAGERS[id];
-  const qs = QUESTIONS[id];
+  const qs = QUESTIONS()[id];
   const steps = ["Benchmark", "Performance", "Leadership", "Confidence"];
   const [phase, setPhase] = useState("openitems");
   const [step, setStep] = useState(0);
@@ -996,7 +1018,7 @@ function ManagerForm({ id, onLogout }) {
       <div className="form-hdr">
         <div>
           <div className="form-name">{mgr.label}</div>
-          <div className="form-role-text">{mgr.role} · Week of {THIS_WEEK.label}</div>
+          <div className="form-role-text">{mgr.role} · Week of {THIS_WEEK().label}</div>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <span className="role-pill" style={{ background: mgr.color }}>{mgr.role.split(",")[0]}</span>
@@ -1020,7 +1042,7 @@ function ManagerForm({ id, onLogout }) {
         <div>
           <div className="bench-banner">
             <div className="bench-title">{id === "kate" ? "Prior Week Benchmark Window" : "Prior Year Benchmark Window"}</div>
-            <div className="bench-dates">{id === "kate" ? PRIOR_WEEK.label : PRIOR_YEAR_WEEK.label}</div>
+            <div className="bench-dates">{id === "kate" ? PRIOR_WEEK().label : PRIOR_YEAR_WEEK().label}</div>
             <div className="bench-desc">Pull all numbers below from this exact date range. Every field label shows you where to find it in your system.</div>
           </div>
           <div className="sec">
@@ -1100,7 +1122,7 @@ const ALL_Q_LABELS = (() => {
 function SubModal({ sub, mgrLabel, onClose }) {
   if (!sub) return null;
   const d = sub.data || {};
-  const qs = QUESTIONS[sub.manager_id];
+  const qs = QUESTIONS()[sub.manager_id];
   const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
   return (
     <div className="sub-modal-backdrop" onClick={onClose}>
@@ -1130,7 +1152,7 @@ function SubModal({ sub, mgrLabel, onClose }) {
 }
 
 // ── CEO OI MANAGER CARD ───────────────────────────────────────────────────────
-function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemDue, setNewItemDue, newItemErr, devFocuses, setDevFocuses, focusSaved, ceoNotes, setCeoNotes, noteSaved, handleToggleOI, handleDeleteOI, handleAddOI, handleSaveDevFocus, handleSaveCEONote, handleUpdateOI }) {
+function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemDue, setNewItemDue, newItemErr, devFocuses, setDevFocuses, focusSaved, ceoNotes, setCeoNotes, noteSaved, handleToggleOI, handleDeleteOI, handleAddOI, handleSaveDevFocus, handleSaveCEONote, handleUpdateOI, onConvertToThread }) {
   const m = MANAGERS[id];
   const items = allOpenItems[id] || [];
   const [expanded, setExpanded] = useState(false);
@@ -1219,6 +1241,7 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
                   </div>
                 </div>
                 <button className="ceo-oi-del" onClick={() => handleDeleteOI(id, item.id)} title="Remove">✕</button>
+                {onConvertToThread && <button className="st-to-thread-btn" onClick={() => onConvertToThread(id, item)} title="Convert to strategic thread">→ Thread</button>}
               </div>
             );
           })}
@@ -1275,7 +1298,7 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
 function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote }) {
   const m = MANAGERS[id]; const s = sub;
   const [expanded, setExpanded] = useState(false);
-  const qs = QUESTIONS[id];
+  const qs = QUESTIONS()[id];
   const kpiIds = new Set((qs?.kpis || []).map(q => q.id));
   const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
   function Pips({ val }) {
@@ -1421,7 +1444,7 @@ function GranolaQueue() {
 }
 
 // ── CEO PERSONAL TASKS ────────────────────────────────────────────────────────
-function CEOTaskList() {
+function CEOTaskList({ onConvertToThread }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newText, setNewText] = useState("");
@@ -1502,6 +1525,7 @@ function CEOTaskList() {
                 <div className="oi-meta" style={{ marginTop: 3 }}><DaysChip item={item} /></div>
               </div>
               <button className="ceo-oi-del" onClick={() => handleDelete(item.id)} title="Remove">✕</button>
+              {onConvertToThread && <button className="st-to-thread-btn" onClick={async () => { const t = await onConvertToThread(item); if (t) setItems(prev => prev.filter(i => i.id !== item.id)); }} title="Convert to strategic thread">→ Thread</button>}
             </div>
           );
         })}
@@ -1530,6 +1554,80 @@ function CEOTaskList() {
     </div>
   );
 }
+// ── PENDING THREAD CARD ───────────────────────────────────────────────────────
+function PendingThreadCard({ thread, onAccept, onDelete }) {
+  const [draft, setDraft] = useState({
+    title: thread.title,
+    description: thread.description || "",
+    open_questions: thread.open_questions || "",
+    horizon: thread.horizon || "long_term",
+  });
+  const [saving, setSaving] = useState(false);
+  const pendingInputStyle = { border: "1px solid #fbbf24" };
+  const handleAccept = async () => {
+    if (!draft.title.trim()) return;
+    setSaving(true);
+    await onAccept(thread.id, draft);
+    setSaving(false);
+  };
+  return (
+    <div className="st-pending-card">
+      <div className="st-pending-head">
+        <span className="st-pending-badge">Pending Approval</span>
+        {thread.source && thread.source !== "manual" && (
+          <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e" }}>via {thread.source}</span>
+        )}
+      </div>
+      <div className="st-pending-body">
+        <input className="st-input" style={pendingInputStyle} placeholder="Thread title" value={draft.title} onChange={e => setDraft(p => ({ ...p, title: e.target.value }))} />
+        <textarea className="st-textarea" style={pendingInputStyle} placeholder="Description / context (optional)" value={draft.description} onChange={e => setDraft(p => ({ ...p, description: e.target.value }))} />
+        <textarea className="st-textarea" style={pendingInputStyle} placeholder="Open questions (optional)" value={draft.open_questions} onChange={e => setDraft(p => ({ ...p, open_questions: e.target.value }))} />
+        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
+          <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Horizon</span>
+          <select value={draft.horizon} onChange={e => setDraft(p => ({ ...p, horizon: e.target.value }))} style={{ padding: "6px 10px", border: "1px solid #fbbf24", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink)", background: "#fff", outline: "none" }}>
+            <option value="long_term">Long-term (months to years)</option>
+            <option value="near_term">Near-term (weeks to months)</option>
+          </select>
+        </div>
+        <div className="st-actions" style={{ borderTopColor: "#fde68a" }}>
+          <button className="st-btn st-btn-accept" onClick={handleAccept} disabled={saving || !draft.title.trim()}>{saving ? "Accepting..." : "Accept"}</button>
+          <button className="st-btn st-btn-delete" onClick={() => onDelete(thread.id)}>Delete</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── STRATEGY THREAD CARD ──────────────────────────────────────────────────────
+function StrategyThreadCard({ thread, onPause, onReactivate, onClose, onConvert }) {
+  return (
+    <div className="st-card">
+      <div className="st-head">
+        <div style={{ flex: 1 }}>
+          <div className="st-title">{thread.title}</div>
+          <div className="st-updated">Updated {new Date(thread.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{thread.source && thread.source !== "manual" ? ` · via ${thread.source}` : ""}</div>
+        </div>
+        <div className="st-badges">
+          <span className={`st-badge ${thread.status === "active" ? "st-badge-active" : "st-badge-paused"}`}>{thread.status}</span>
+          <span className={`st-badge ${thread.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{thread.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
+        </div>
+      </div>
+      <div className="st-body">
+        {thread.description && <div className="st-section"><div className="st-section-lbl">Context</div><div className="st-section-text">{thread.description}</div></div>}
+        {thread.open_questions && <div className="st-section"><div className="st-section-lbl">Open Questions</div><div className="st-section-text">{thread.open_questions}</div></div>}
+        {thread.last_advisor_note && <div className="st-section"><div className="st-section-lbl">Latest Advisor Note</div><div className="st-advisor">{thread.last_advisor_note}</div></div>}
+        <div className="st-actions">
+          {thread.status === "active"
+            ? <button className="st-btn st-btn-pause" onClick={() => onPause(thread.id)}>Pause</button>
+            : <button className="st-btn st-btn-open" onClick={() => onReactivate(thread.id)}>Reactivate</button>}
+          <button className="st-btn st-btn-close" onClick={() => onClose(thread.id, thread.title)}>Close</button>
+          <button className="st-btn st-btn-convert" onClick={() => onConvert(thread.id, thread.title)}>Convert to Task</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
   const [tab, setTab] = useState("overview");
@@ -1562,6 +1660,9 @@ function Dashboard({ onLogout }) {
   const [newThread, setNewThread] = useState({ title: "", description: "", openQuestions: "", horizon: "long_term" });
   const [addingThread, setAddingThread] = useState(false);
   const [addThreadErr, setAddThreadErr] = useState("");
+  const [pausedOpen, setPausedOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [convertModal, setConvertModal] = useState(null);
 
   const loadSubs = async (weekKey) => { setLoading(true); const data = await getAllForWeek(weekKey); setSubs(data); setLoading(false); };
   const loadOpenItems = async () => {
@@ -1601,7 +1702,37 @@ function Dashboard({ onLogout }) {
   };
   const handleThreadStatus = async (id, status) => {
     await updateStrategicThread(id, { status });
-    setThreads(prev => status === "closed" ? prev.filter(t => t.id !== id) : prev.map(t => t.id === id ? { ...t, status, updated_at: new Date().toISOString() } : t));
+    setThreads(prev => prev.map(t => t.id === id ? { ...t, status, updated_at: new Date().toISOString() } : t));
+  };
+  const handleDeleteThread = async (id) => {
+    await deleteStrategicThread(id);
+    setThreads(prev => prev.filter(t => t.id !== id));
+  };
+  const handleAcceptThread = async (id, draft) => {
+    await updateStrategicThread(id, { title: draft.title, description: draft.description || null, open_questions: draft.open_questions || null, horizon: draft.horizon, status: "active" });
+    setThreads(prev => prev.map(t => t.id === id ? { ...t, title: draft.title, description: draft.description, open_questions: draft.open_questions, horizon: draft.horizon, status: "active", updated_at: new Date().toISOString() } : t));
+  };
+  const handleConvertThreadToTask = async () => {
+    if (!convertModal) return;
+    const { threadId, taskText, assigneeId, dueDate } = convertModal;
+    if (!taskText.trim()) return;
+    const item = await addOpenItem(assigneeId, taskText.trim(), dueDate || null, "ceo");
+    if (item) {
+      setAllOpenItems(prev => ({ ...prev, [assigneeId]: [...(prev[assigneeId] || []), item] }));
+      await updateStrategicThread(threadId, { status: "closed" });
+      setThreads(prev => prev.map(t => t.id === threadId ? { ...t, status: "closed", updated_at: new Date().toISOString() } : t));
+    }
+    setConvertModal(null);
+  };
+  const handleConvertTaskToThread = async (managerId, item) => {
+    const t = await addPendingThread(item.item_text, "", "", "long_term", "task_conversion");
+    if (t) {
+      setThreads(prev => [t, ...prev]);
+      await deleteOpenItem(item.id);
+      if (managerId === "ceo") return t;
+      setAllOpenItems(prev => ({ ...prev, [managerId]: (prev[managerId] || []).filter(i => i.id !== item.id) }));
+    }
+    return t;
   };
 
   useEffect(() => { loadSubs(selectedWeek); }, [selectedWeek]);
@@ -1777,7 +1908,7 @@ function Dashboard({ onLogout }) {
       {tab === "openitems" && (
         <div>
           <GranolaQueue />
-          <CEOTaskList />
+          <CEOTaskList onConvertToThread={(item) => handleConvertTaskToThread("ceo", item)} />
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
           {oiLoading ? <div className="empty">Loading open items...</div> : (
             Object.keys(MANAGERS).map(id => (
@@ -1790,6 +1921,7 @@ function Dashboard({ onLogout }) {
                 ceoNotes={ceoNotes} setCeoNotes={setCeoNotes} noteSaved={noteSaved}
                 handleToggleOI={handleToggleOI} handleDeleteOI={handleDeleteOI} handleAddOI={handleAddOI}
                 handleSaveDevFocus={handleSaveDevFocus} handleSaveCEONote={handleSaveCEONote} handleUpdateOI={handleUpdateOI}
+                onConvertToThread={(managerId, item) => handleConvertTaskToThread(managerId, item)}
               />
             ))
           )}
@@ -1802,10 +1934,38 @@ function Dashboard({ onLogout }) {
 
       {tab === "strategy" && (
         <div>
+          {convertModal && (
+            <div className="convert-modal-backdrop">
+              <div className="convert-modal">
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, color: "var(--ink)", marginBottom: 4 }}>Convert to Task</div>
+                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginBottom: 18, textTransform: "uppercase", letterSpacing: ".08em" }}>From: {convertModal.threadTitle}</div>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ display: "block", fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 5 }}>Task text</label>
+                  <input type="text" value={convertModal.taskText} onChange={e => setConvertModal(p => ({ ...p, taskText: e.target.value }))} style={{ width: "100%", padding: "9px 11px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'Source Sans 3', sans-serif", fontSize: 13, color: "var(--ink)", background: "#fff", outline: "none" }} />
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                  <label style={{ display: "block", fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 5 }}>Assign to</label>
+                  <select value={convertModal.assigneeId} onChange={e => setConvertModal(p => ({ ...p, assigneeId: e.target.value }))} style={{ width: "100%", padding: "9px 11px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }}>
+                    <option value="ceo">Sven (CEO)</option>
+                    {Object.entries(MANAGERS).map(([id, m]) => <option key={id} value={id}>{m.label} — {m.role}</option>)}
+                  </select>
+                </div>
+                <div style={{ marginBottom: 20 }}>
+                  <label style={{ display: "block", fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 5 }}>Due date (optional)</label>
+                  <input type="date" value={convertModal.dueDate || ""} onChange={e => setConvertModal(p => ({ ...p, dueDate: e.target.value }))} style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }} />
+                </div>
+                <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+                  <button onClick={() => setConvertModal(null)} style={{ padding: "8px 16px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, cursor: "pointer", color: "var(--ink3)" }}>Cancel</button>
+                  <button onClick={handleConvertThreadToTask} disabled={!convertModal.taskText.trim()} style={{ padding: "8px 16px", border: "none", borderRadius: 4, background: "var(--blue)", color: "#fff", fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, cursor: "pointer" }}>Create Task &amp; Archive Thread</button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
             <div>
               <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, color: "var(--ink)" }}>Ownership Strategy</div>
-              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", marginTop: 3 }}>Persistent threads — surface in the Wednesday ownership meeting agenda</div>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", marginTop: 3 }}>Strategic threads — feed the Wednesday ownership agenda. Keep under ~10 active.</div>
             </div>
             <button className="st-add-btn" onClick={() => { setAddThreadOpen(o => !o); setAddThreadErr(""); }}>{addThreadOpen ? "Cancel" : "+ Add Thread"}</button>
           </div>
@@ -1830,37 +1990,98 @@ function Dashboard({ onLogout }) {
             </div>
           )}
 
-          {threadsLoading ? <div className="st-empty">Loading threads...</div> : threads.length === 0 ? (
-            <div className="st-empty">
-              <div style={{ fontSize: 28, marginBottom: 10 }}>🧵</div>
-              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 18, fontWeight: 700, color: "#6b4fbb", marginBottom: 8 }}>No active threads</div>
-              <div style={{ fontSize: 14, lineHeight: 1.6 }}>Add one above, or send "add thread: [name]" to the Telegram bot.<br />The brief agent will also detect and propose threads automatically.</div>
-            </div>
-          ) : threads.map(t => (
-            <div key={t.id} className="st-card">
-              <div className="st-head">
-                <div style={{ flex: 1 }}>
-                  <div className="st-title">{t.title}</div>
-                  <div className="st-updated">Updated {new Date(t.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{t.source ? ` · via ${t.source}` : ""}</div>
+          {threadsLoading ? <div className="st-empty">Loading threads...</div> : (() => {
+            const pendingThreads = threads.filter(t => t.status === "pending");
+            const activeThreads = threads.filter(t => t.status === "active");
+            const pausedThreads = threads.filter(t => t.status === "paused");
+            const archivedThreads = threads.filter(t => t.status === "closed");
+            return (
+              <div>
+                {pendingThreads.length > 0 && (
+                  <div style={{ marginBottom: 28 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#92400e", fontWeight: 600 }}>Pending Approval</span>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, padding: "2px 8px", background: "#fef3c7", color: "#92400e", borderRadius: 3 }}>{pendingThreads.length}</span>
+                    </div>
+                    {pendingThreads.map(t => (
+                      <PendingThreadCard
+                        key={t.id}
+                        thread={t}
+                        onAccept={handleAcceptThread}
+                        onDelete={(id) => { if (window.confirm(`Delete "${t.title}"? This cannot be undone.`)) handleDeleteThread(id); }}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ marginBottom: 28 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#1a4a0e", fontWeight: 600 }}>Active</span>
+                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, padding: "2px 8px", background: "#ceebc3", color: "#1a4a0e", borderRadius: 3 }}>{activeThreads.length}</span>
+                  </div>
+                  {activeThreads.length === 0 ? (
+                    <div className="st-empty" style={{ padding: "24px 20px" }}>
+                      <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 16, fontWeight: 700, color: "#6b4fbb", marginBottom: 6 }}>No active threads</div>
+                      <div style={{ fontSize: 13, lineHeight: 1.6 }}>Add one above. The brief agent will propose threads automatically.</div>
+                    </div>
+                  ) : activeThreads.map(t => (
+                    <StrategyThreadCard
+                      key={t.id}
+                      thread={t}
+                      onPause={(id) => handleThreadStatus(id, "paused")}
+                      onClose={(id, title) => { if (window.confirm(`Close "${title}"?`)) handleThreadStatus(id, "closed"); }}
+                      onConvert={(id, title) => setConvertModal({ threadId: id, threadTitle: title, taskText: title, assigneeId: "ceo", dueDate: "" })}
+                    />
+                  ))}
                 </div>
-                <div className="st-badges">
-                  <span className={`st-badge ${t.status === "active" ? "st-badge-active" : "st-badge-paused"}`}>{t.status}</span>
-                  <span className={`st-badge ${t.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{t.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
-                </div>
+
+                {pausedThreads.length > 0 && (
+                  <div style={{ marginBottom: 28 }}>
+                    <div className="st-group-header" onClick={() => setPausedOpen(o => !o)}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="st-group-label">Paused</span>
+                        <span className="st-group-count">{pausedThreads.length} thread{pausedThreads.length !== 1 ? "s" : ""}</span>
+                      </div>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink4)" }}>{pausedOpen ? "▲" : "▼"}</span>
+                    </div>
+                    {pausedOpen && pausedThreads.map(t => (
+                      <StrategyThreadCard
+                        key={t.id}
+                        thread={t}
+                        onReactivate={(id) => handleThreadStatus(id, "active")}
+                        onClose={(id, title) => { if (window.confirm(`Close "${title}"?`)) handleThreadStatus(id, "closed"); }}
+                        onConvert={(id, title) => setConvertModal({ threadId: id, threadTitle: title, taskText: title, assigneeId: "ceo", dueDate: "" })}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {archivedThreads.length > 0 && (
+                  <div>
+                    <div className="st-group-header" onClick={() => setArchiveOpen(o => !o)}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="st-group-label">Archive</span>
+                        <span className="st-group-count">{archivedThreads.length} closed thread{archivedThreads.length !== 1 ? "s" : ""}</span>
+                      </div>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink4)" }}>{archiveOpen ? "▲" : "▼"}</span>
+                    </div>
+                    {archiveOpen && archivedThreads.map(t => (
+                      <div key={t.id} className="st-archived-card">
+                        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 700, color: "var(--ink3)", marginBottom: 3 }}>{t.title}</div>
+                            <div className="st-updated">Closed {new Date(t.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
+                            {t.description && <div style={{ fontSize: 13, color: "var(--ink3)", marginTop: 6, lineHeight: 1.5 }}>{t.description}</div>}
+                          </div>
+                          <button className="st-btn st-btn-open" style={{ flexShrink: 0 }} onClick={() => handleThreadStatus(t.id, "active")}>Reopen</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-              <div className="st-body">
-                {t.description && <div className="st-section"><div className="st-section-lbl">Context</div><div className="st-section-text">{t.description}</div></div>}
-                {t.open_questions && <div className="st-section"><div className="st-section-lbl">Open Questions</div><div className="st-section-text">{t.open_questions}</div></div>}
-                {t.last_advisor_note && <div className="st-section"><div className="st-section-lbl">Latest Advisor Note</div><div className="st-advisor">{t.last_advisor_note}</div></div>}
-                <div className="st-actions">
-                  {t.status === "active"
-                    ? <button className="st-btn st-btn-pause" onClick={() => handleThreadStatus(t.id, "paused")}>Pause</button>
-                    : <button className="st-btn st-btn-open" onClick={() => handleThreadStatus(t.id, "active")}>Reactivate</button>}
-                  <button className="st-btn st-btn-close" onClick={() => { if (window.confirm(`Close "${t.title}"?`)) handleThreadStatus(t.id, "closed"); }}>Close Thread</button>
-                </div>
-              </div>
-            </div>
-          ))}
+            );
+          })()}
         </div>
       )}
 
@@ -1934,7 +2155,7 @@ export default function App() {
             <div className="hdr-sub">Weekly Manager Brief</div>
           </div>
         </div>
-        <div className="hdr-r"><div className="hdr-week">{THIS_WEEK.label}</div></div>
+        <div className="hdr-r"><div className="hdr-week">{THIS_WEEK().label}</div></div>
       </div>
       {!user && <Login onLogin={setUser} />}
       {user === "ceo" && <Dashboard onLogout={() => setUser(null)} />}
