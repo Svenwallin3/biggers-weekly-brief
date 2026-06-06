@@ -125,6 +125,11 @@ async function dismissEscalation(managerId, weekKey) {
   try { const { error } = await supabase.from("dismissed_escalations").upsert({ manager_id: managerId, week_key: weekKey }, { onConflict: "manager_id,week_key" }); if (error) console.error("dismissEscalation error:", error); } catch (e) { console.error("dismissEscalation exception:", e); }
 }
 
+// ── SUPABASE: DASHBOARD ACTIVITY ─────────────────────────────────────────────
+async function logDashboardAccess(managerId) {
+  try { await supabase.from("dashboard_activity").insert({ manager_id: managerId, accessed_at: new Date().toISOString() }); } catch (e) { console.error(e); }
+}
+
 // ── QUESTIONS ─────────────────────────────────────────────────────────────────
 const LEADERSHIP = [
   { id: "team_coaching", label: "Who needed direct coaching this week and what specifically did you address?", type: "textarea", good: "Jordan was walking past customers who looked lost. I pulled her aside after the shift, described exactly what I saw, and we role-played the correct approach twice. She executed it correctly the next morning.", bad: "I talked to a couple team members about customer service." },
@@ -682,6 +687,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
 
   useEffect(() => {
     (async () => {
+      logDashboardAccess(managerId);
       const [its, note, focus] = await Promise.all([getOpenItems(managerId), getCEONote(managerId), getDevFocus(managerId)]);
       setItems(its);
       if (note && note.note_text && !note.dismissed) setCeoNote(note);
