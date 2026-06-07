@@ -140,9 +140,7 @@ async function logDashboardAccess(managerId) {
 // ── QUESTIONS ─────────────────────────────────────────────────────────────────
 const LEADERSHIP = [
   { id: "team_coaching", label: "Who needed direct coaching this week and what specifically did you address?", type: "textarea", good: "Jordan was walking past customers who looked lost. I pulled her aside after the shift, described exactly what I saw, and we role-played the correct approach twice. She executed it correctly the next morning.", bad: "I talked to a couple team members about customer service." },
-  { id: "team_ready", label: "What are you doing this week to develop your team? Name specific people if you want.", type: "textarea", good: "Marcus has run the opening checklist without prompting for three weeks. I am putting him in charge of the Saturday morning huddle starting this week to build his floor leadership.", bad: "A few people seem ready for more. Will figure out next steps." },
   { id: "standard_slip", label: "Where did the standard slip this week and how did you address it in the moment?", type: "textarea", good: "The east wall display was picked over and not restocked until 2pm Saturday. I coached the hospitality lead on floor monitoring cadence and added a display check to the hourly walk.", bad: "Things were mostly good. A couple small moments where things got messy." },
-  { id: "self_development", label: "What did you learn this week that made you better at this job?", type: "textarea", good: "I realized I was stepping in to solve problems before giving my team a chance. This week I held back on two situations and both resolved without me. I need to do that more consistently.", bad: "I learned a lot this week about managing the team." },
   { id: "obstacle", label: "What is the biggest unresolved problem heading into next week?", type: "textarea", good: "Two open shifts on Saturday with no qualified covers identified yet. If not resolved by Wednesday the floor will be understaffed on our highest volume day.", bad: "Just the usual stuff. Nothing too serious." },
   { id: "obstacle_followup", label: "Does this obstacle need a decision or resource from ownership to move forward?", type: "select", options: ["No, I can resolve it", "Yes, needs CEO input"] },
   { id: "forward_bridge", label: "Based on what you wrote above, what is the one thing you are going to do differently this week?", type: "textarea", good: "I coached reactively all week instead of setting expectations at Monday's huddle. This week I am opening Monday with the two specific standards I need the team to execute and naming the person responsible for each. No more correcting after the fact.", bad: "Going to try to be more proactive overall." },
@@ -187,8 +185,6 @@ const QUESTIONS = () => ({
       { id: "pyp_txn_count", label: `Transaction Count — ${PRIOR_YEAR_PRIOR_WEEK().label}`,     type: "number", placeholder: "Prior year same week. Clover → Reports → Transactions. Set date range above. e.g. 290" },
       { id: "pw_avg_basket", label: `Avg Basket — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week avg basket. Total sales ÷ transaction count. e.g. 37.20" },
       { id: "pyp_avg_basket",label: `Avg Basket — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week avg basket. e.g. 36.50" },
-      { id: "pw_avg_items",  label: `Avg Items/Sale — ${PRIOR_WEEK().label}`,                   type: "number", placeholder: "Last week avg items per transaction. Clover → Reports → Sales by Item ÷ transactions. e.g. 4.8" },
-      { id: "pyp_avg_items", label: `Avg Items/Sale — ${PRIOR_YEAR_PRIOR_WEEK().label}`,        type: "number", placeholder: "Prior year same week. e.g. 4.5" },
       { id: "pw_top_cat",    label: `Top Category — ${PRIOR_WEEK().label}`,                     type: "text",   placeholder: "Last week top category. Clover → Reports → Categories. e.g. Produce" },
       { id: "pyp_top_cat",   label: `Top Category — ${PRIOR_YEAR_PRIOR_WEEK().label}`,          type: "text",   placeholder: "Prior year same week top category. e.g. Produce" },
     ],
@@ -206,24 +202,20 @@ const QUESTIONS = () => ({
   quinn: {
     kpis: [
       { id: "ly_sales",      label: `Sales — ${PRIOR_YEAR_WEEK().label}`,                     type: "number", placeholder: "Clover → Reports → Sales Summary. Set date range to dates above. e.g. 6800" },
-      { id: "ly_labor_pct",  label: `Labor % excluding Maya — ${PRIOR_YEAR_WEEK().label}`,    type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same dates. Subtract Maya's hours manually. e.g. 13.2" },
-      { id: "ly_maya_hours", label: `Maya's Hours — ${PRIOR_YEAR_WEEK().label}`,              type: "number", placeholder: "Homebase → Reports → Employee Hours. Filter by Maya's name. e.g. 16" },
+      { id: "ly_labor_pct",  label: `Labor % — ${PRIOR_YEAR_WEEK().label}`,                  type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Set same dates. e.g. 13.2" },
       { id: "ly_txn_count",  label: `Transaction Count — ${PRIOR_YEAR_WEEK().label}`,         type: "number", placeholder: "Clover → Reports → Transactions. Set date range. e.g. 198" },
       { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK().label}`,           type: "number", placeholder: "Clover total sales divided by transaction count. e.g. 34.00" },
       { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK().label}`,      type: "text",   placeholder: "Clover → Reports → Categories. e.g. Plants" },
-      { id: "maintenance",   label: "Open maintenance or facility issues this week?",        type: "textarea", placeholder: "Describe each issue and how long it has been open. Write 'none' if clear." },
     ],
     retrospective: [
       { id: "pw_sales",      label: `Total Sales — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week total sales. Clover → Reports → Sales Summary. Set date range to dates above. e.g. 7200" },
       { id: "pyp_sales",     label: `Total Sales — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week. Clover → Reports → Sales Summary. Set date range above. e.g. 6800" },
-      { id: "pw_labor_pct",  label: `Labor % excl. Maya — ${PRIOR_WEEK().label}`,               type: "number", placeholder: "Last week labor % (subtract Maya). Homebase → Reports → Labor vs Sales. e.g. 13.5" },
-      { id: "pyp_labor_pct", label: `Labor % excl. Maya — ${PRIOR_YEAR_PRIOR_WEEK().label}`,    type: "number", placeholder: "Prior year same week. Set date range above. e.g. 13.2" },
+      { id: "pw_labor_pct",  label: `Labor % — ${PRIOR_WEEK().label}`,                           type: "number", placeholder: "Last week labor %. Homebase → Reports → Labor vs Sales. e.g. 13.5" },
+      { id: "pyp_labor_pct", label: `Labor % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,               type: "number", placeholder: "Prior year same week. Set date range above. e.g. 13.2" },
       { id: "pw_txn_count",  label: `Transaction Count — ${PRIOR_WEEK().label}`,                type: "number", placeholder: "Last week transaction count. Clover → Reports → Transactions. e.g. 202" },
       { id: "pyp_txn_count", label: `Transaction Count — ${PRIOR_YEAR_PRIOR_WEEK().label}`,     type: "number", placeholder: "Prior year same week. e.g. 198" },
       { id: "pw_avg_basket", label: `Avg Basket — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week avg basket. Total sales ÷ transaction count. e.g. 35.60" },
       { id: "pyp_avg_basket",label: `Avg Basket — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week avg basket. e.g. 34.00" },
-      { id: "pw_avg_items",  label: `Avg Items/Sale — ${PRIOR_WEEK().label}`,                   type: "number", placeholder: "Last week avg items per transaction. Clover → Reports → Sales by Item ÷ transactions. e.g. 4.5" },
-      { id: "pyp_avg_items", label: `Avg Items/Sale — ${PRIOR_YEAR_PRIOR_WEEK().label}`,        type: "number", placeholder: "Prior year same week. e.g. 4.3" },
       { id: "pw_top_cat",    label: `Top Category — ${PRIOR_WEEK().label}`,                     type: "text",   placeholder: "Last week top category. Clover → Reports → Categories. e.g. Plants" },
       { id: "pyp_top_cat",   label: `Top Category — ${PRIOR_YEAR_PRIOR_WEEK().label}`,          type: "text",   placeholder: "Prior year same week top category. e.g. Plants" },
     ],
@@ -232,6 +224,8 @@ const QUESTIONS = () => ({
       { id: "andrew_lane", label: "What tasks did ownership need to assist with last week, if any?", type: "textarea", hint: "If none, write 'none'", good: "Ownership helped resolve the drainage issue in the plant area that was beyond my scope to fix directly. Everything else I handled independently.", bad: "A few things came up but we figured it out." },
       { id: "floor_focus", label: "What is the one thing about the floor this week that will most directly affect your number?", type: "textarea", good: "The outdoor plant area needs to be fully merchandised and staffed with someone who knows the product by Saturday open. If it is not ready we lose weekend plant buyers to a competitor who has their displays set.", bad: "Need everyone to do their jobs and stay focused on customers." },
       { id: "basket_strategy", label: "What is your specific plan this week to increase average basket size?", type: "textarea", good: "Spring plants and herb starters are both peaking. I am pairing herb starters with a recipe card near the register and briefing the team to mention them during checkout. Target is to move average basket from $34 to $38.", bad: "We will try to upsell where we can." },
+      { id: "customer_learning", label: "What did you learn from a customer this week that you would not have known without paying close attention?", type: "textarea", good: "A regular mentioned she drives past two other stores to come to CB specifically for the plant selection. She named a competitor whose plant area has gotten worse. That is a positioning signal worth acting on — our plant knowledge and variety is a real differentiator.", bad: "Customers seemed happy this week overall." },
+      MAINTENANCE_Q,
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Quinn: Plant area fully set by Wednesday 9am.\n2. Preston: Restock hanging baskets daily by 8am Saturday and Sunday.\n3. Quinn: Resolve drainage issue with Andrew by Thursday EOD.", bad: "1. Plants. 2. Staffing. 3. Customer service." },
     ],
     leadership: LEADERSHIP,
@@ -280,9 +274,8 @@ const QUESTIONS = () => ({
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this week's kitchen output to look like?", type: "textarea", good: "Last year this week we did $3,800 with food cost at 31%. Chicken salad was the top seller because it was peak summer. Same product is available now. I am increasing batch size by 20% and adding a grab-and-go version to capture lunch traffic. Target is $4,200 with food cost under 30%.", bad: "Should be a similar week. Will try to do a little better." },
       { id: "market_floor_connection", label: "Is the kitchen menu this week built around what is peaking on the market floor? What specifically connects the two?", type: "textarea", good: "Tomatoes and basil are both peaking on the floor. I added a bruschetta special at the window and a caprese grab-and-go. Both use the same product Tamara is trying to move this week. We coordinated on Tuesday morning.", bad: "We try to use seasonal ingredients when we can." },
       { id: "waste_spoilage", label: "What was thrown out this week, what caused it, and what will you do differently?", type: "textarea", good: "About $80 in corn chowder that did not sell through. I over-produced Monday assuming weekend demand would carry it. It did not. I am cutting the Monday batch by half and making a second smaller batch Thursday instead.", bad: "A little waste but not too bad." },
-      { id: "packaging_issues", label: "What production packaging issues arose from last week that need to be addressed, if any?", type: "textarea", hint: "If none, write 'none'", good: "We ran out of the 8oz soup containers mid-week and had to switch to a larger size which threw off pricing. I have reordered and they arrive Thursday. Going forward I am adding a container inventory check to the Monday prep list.", bad: "Nothing major this week." },
+      { id: "operational_issues", label: "What operational issues carried over from last week — packaging, equipment, prep, inventory — and what is the resolution plan?", type: "textarea", hint: "If none, write 'none'", good: "Two issues: ran out of 8oz soup containers mid-week and had to use a larger size which threw off pricing — reordered, arriving Thursday, adding container check to Monday prep list. Walk-in compressor is running loud, flagged to Sven, waiting on vendor call.", bad: "Nothing major this week." },
       { id: "customer_learning", label: "What did you learn from a customer this week that you would not have known without paying close attention?", type: "textarea", good: "A customer mentioned she comes specifically on Thursdays because the grab-and-go case is freshest then. She is probably not alone. That is a rotation signal worth acting on.", bad: "Customers seemed happy with the food this week." },
-      MAINTENANCE_Q,
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Emily: Increase chicken salad batch by 20% by Tuesday open.\n2. Emily: Pull food cost report by Thursday and flag anything over 32%.\n3. Emily: Coordinate with Tamara by Monday noon on what produce is peaking for this week's window special.", bad: "1. Keep kitchen running. 2. Watch food costs. 3. Make good food." },
     ],
     leadership: LEADERSHIP,
@@ -290,15 +283,16 @@ const QUESTIONS = () => ({
 
   kate: {
     kpis: [
-      { id: "ly_orders",        label: `Total Orders — ${PRIOR_WEEK().label}`,               type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 19" },
+      { id: "ly_orders",        label: `Total Orders — ${PRIOR_WEEK().label}`,               type: "number", placeholder: "e.g. 19", hint: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count." },
       { id: "ly_total_sales",   label: `Total Delivery Sales — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
       { id: "ly_avg_order",     label: `Avg Order Value — ${PRIOR_WEEK().label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
       { id: "ly_fulfill",       label: `Fulfillment Rate % — ${PRIOR_WEEK().label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
       { id: "ly_top_1",         label: `Top Selling Item — ${PRIOR_WEEK().label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
       { id: "ly_top_2",         label: `2nd Top Selling Item — ${PRIOR_WEEK().label}`,       type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
-      { id: "ly_new_customers", label: `New Customers — ${PRIOR_WEEK().label}`,              type: "number", placeholder: "Shopify → Customers → filter by 'First order date' set to the prior week date range above. Count results. These are customers whose very first order ever was placed that week. e.g. 4" },
+      { id: "ly_new_customers", label: `New Customers — ${PRIOR_WEEK().label}`,              type: "number", placeholder: "e.g. 4", hint: "Shopify → Customers → filter by 'First order date' set to the prior week date range above. Count results. These are customers whose very first order ever was placed that week." },
+      { id: "ly_reactivations", label: `Reactivated Customers — ${PRIOR_WEEK().label}`,      type: "number", placeholder: "e.g. 3", hint: "Shopify → Customers → filter 'Last order date' is in the prior week date range above AND 'Number of orders' is greater than or equal to 2. Then count how many show a gap of 30+ days between their last two orders. Customers who came back after being dormant." },
       { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_WEEK().label}`,      type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders that week. e.g. 6.2" },
-      { id: "ly_email_revenue", label: `Revenue from Emails — ${PRIOR_WEEK().label}`,        type: "number", placeholder: "Shopify → Marketing → Campaigns. Find all campaigns sent last week. Sum the 'Revenue' column across those campaigns. e.g. 480" },
+      { id: "ly_email_revenue", label: `Revenue from Emails — ${PRIOR_WEEK().label}`,        type: "number", placeholder: "e.g. 480", hint: "Shopify → Marketing → Campaigns. Find all campaigns sent last week. Sum the 'Revenue' column across those campaigns." },
       { id: "ly_top_category",  label: `Top Category by Revenue — ${PRIOR_WEEK().label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to prior week. Top category by total revenue. e.g. Produce" },
       { id: "ly_email1_open",   label: `Email 1 Open Rate % — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
       { id: "ly_email1_ctr",    label: `Email 1 CTR % — ${PRIOR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
@@ -308,21 +302,15 @@ const QUESTIONS = () => ({
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did 19 orders at $86.84 average. Strawberries were the top seller and we have the same product available now. Last year I did not lead the email with a specific bundle. This week I am opening with a strawberry and kitchen item bundle and sending Email 1 on Wednesday at 10am instead of Thursday. Target is 24 orders at $90 average.", bad: "Should be a decent week. Will try to beat last year." },
-      { id: "email1_plan", label: "Email 1 this week: What is the subject line, the hook, the send day and time, and what response are you expecting?", type: "textarea", good: "Subject: 'These won't last the week.' Hook is the strawberry peak. Body leads with the berry bundle, includes one kitchen item, one clear order button. Sending Wednesday at 10am. Expecting 30%+ open rate based on last week's subject line performance. Ashley reviewed copy Monday.", bad: "Sending an email Wednesday about the new products." },
-      { id: "email2_plan", label: "Email 2 this week: What is the subject line, the hook, the send day and time, and what response are you expecting?", type: "textarea", good: "Subject: 'Last call for weekend delivery.' Reminder send Friday at 8am for customers who did not open Wednesday's email. Shorter body, same offer, urgency hook. Expecting 20%+ open rate from the non-openers segment.", bad: "Sending a follow up email Friday." },
       { id: "box_experience", label: "What did you put in boxes this week to deepen the customer relationship, and what response did you get?", type: "textarea", good: "Included a printed farmer card about the strawberry grower we source from. Two customers replied to the delivery email specifically mentioning the card. One said it was the reason she ordered again. Testing a seasonal recipe card next week.", bad: "Just the regular order this week. Will think about adding something next week." },
-      { id: "box_idea", label: "What is one new idea for the box experience you want to test in the next two weeks?", type: "textarea", good: "A handwritten note for customers who have ordered three or more times with a piece of free produce included. Low cost, high personal impact. Builds the kind of loyalty that drives word of mouth. Want to start with our top 5 most frequent customers.", bad: "Maybe a flyer or something." },
-      { id: "retention_action", label: "What did you do this week to bring back a customer who had not ordered recently?", type: "textarea", good: "Identified 4 customers who ordered in March but not since. Sent a personal note through Shopify referencing what they ordered and letting them know their favorite strawberries are back. Two ordered within 48 hours.", bad: "Sent the regular email which goes to everyone on the list." },
-      { id: "fulfillment_issues", label: "How many orders last week needed substitutions or refunds, and what was the issue? What is the percent? For example: 10 needed refunds out of 40 orders, that is 25%.", type: "textarea", good: "Two orders had substitutions on heirloom tomatoes because we ran out by Friday noon. That is 10% of orders. I did not flag the inventory risk to Tamara early enough. Next week I am checking stock levels Wednesday and Thursday before orders close.", bad: "Had a couple small issues but handled them." },
+      { id: "box_idea", label: "Are there any new ideas for the box experience you want to test in the next two weeks?", type: "textarea", hint: "If none, write 'none'", good: "A handwritten note for customers who have ordered three or more times with a piece of free produce included. Low cost, high personal impact. Builds the kind of loyalty that drives word of mouth. Want to start with our top 5 most frequent customers.", bad: "Maybe a flyer or something." },
+      { id: "retention_action", label: "Did you do anything this week to bring back any customers who had not ordered recently?", type: "textarea", hint: "If none, write 'none'", good: "Identified 4 customers who ordered in March but not since. Sent a personal note through Shopify referencing what they ordered and letting them know their favorite strawberries are back. Two ordered within 48 hours.", bad: "Sent the regular email which goes to everyone on the list." },
       { id: "customer_feedback", label: "What customer feedback did you receive last week?", type: "textarea", good: "One customer emailed saying her box had a damaged container of soup. I replaced it same day with a credit and an extra item. She replied thanking me and said she will reorder. One customer asked why we do not carry oat milk — worth flagging to Emily.", bad: "No major complaints this week." },
       { id: "maya_productivity", label: "How do you keep Maya productive on days without many deliveries?", type: "textarea", good: "On low-delivery Tuesdays I have Maya handle box assembly, packaging prep, and Shopify product updates. She cross-trains on inventory receiving with Tamara when there is nothing else. She is never just waiting.", bad: "She helps out where needed." },
       MAINTENANCE_Q,
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Kate: Email 1 copy to Ashley by Monday 3pm for review. Final approved by Tuesday noon.\n2. Kate: Check inventory availability with Tamara Wednesday noon before orders close.\n3. Kate: Write and insert farmer cards into all boxes by Thursday pack time.", bad: "1. Get orders out. 2. Send emails. 3. Check inventory." },
     ],
-    leadership: [
-      { id: "ashley_collab", label: "What specifically did you and Ashley work on together this week for delivery email content?", type: "textarea", good: "Ashley drafted the subject line and body based on my product brief. I reviewed Tuesday and flagged that the call to action was buried. She moved it to the second paragraph. Final version is cleaner and more direct than last week's.", bad: "We talked about the email and are working on it together." },
-      ...LEADERSHIP,
-    ],
+    leadership: LEADERSHIP.filter(q => q.id !== "team_ready"),
     monthly: [
       { id: "cohort_loyalists", label: "Loyalists — 2+ orders in last 30 days", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is in the last 30 days. Count results. e.g. 18" },
       { id: "cohort_active", label: "Active — 2+ orders in last 90 days, most recent within 30 days, fewer than 2 in last 30 days", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is in the last 30 days AND 'Number of orders' in last 30 days is less than 2. Count results. e.g. 24" },
@@ -649,6 +637,17 @@ body{background:var(--bg);color:var(--ink);font-family:'Source Sans 3',sans-seri
   .oi-add-row{flex-direction:column}
   .oi-add-row input{min-width:unset;width:100%}
 }
+.retro-pair{background:#fff;border:1px solid var(--border);border-radius:6px;padding:16px 18px;margin-bottom:12px}
+.retro-pair-metric{font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.12em;color:var(--ink2);margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--surface)}
+.retro-pair-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.retro-col-head{font-family:'IBM Plex Mono',monospace;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;margin-bottom:3px}
+.retro-col-head.this-year{color:var(--accent)}
+.retro-col-head.prior-year{color:var(--ink4)}
+.retro-col-dates{font-family:'IBM Plex Mono',monospace;font-size:9px;color:var(--ink4);margin-bottom:6px;line-height:1.3}
+.retro-col input{width:100%;padding:10px 12px;border:2px solid var(--border);background:#fff;color:var(--ink);font-family:'IBM Plex Mono',monospace;font-size:17px;font-weight:500;border-radius:4px;outline:none;transition:border-color .15s,box-shadow .15s}
+.retro-col input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(27,77,14,.1)}
+.retro-pair-hint{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink4);margin-top:10px;line-height:1.45;background:var(--surface);padding:8px 10px;border-radius:3px;border-left:3px solid var(--border-strong)}
+@media(max-width:520px){.retro-pair-cols{grid-template-columns:1fr}}
 `;
 
 // ── COMPONENTS ────────────────────────────────────────────────────────────────
@@ -704,6 +703,57 @@ function Field({ q, value, onChange }) {
       )}
       {q.hint && <div className="field-hint">{q.hint}</div>}
       <ExBox good={q.good} bad={q.bad} />
+    </div>
+  );
+}
+
+function RetroCompare({ fields, values, onChange }) {
+  // Group fields into pw_/pyp_ pairs (alternating: [0,1], [2,3], ...)
+  const pairs = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) pairs.push([fields[i], fields[i + 1]]);
+  if (fields.length % 2 !== 0) pairs.push([fields[fields.length - 1], null]);
+
+  return (
+    <div>
+      {pairs.map(([pwF, pypF], i) => {
+        const metric = pwF.label.split(" — ")[0];
+        const pwDates = pwF.label.split(" — ")[1] || "";
+        const pypDates = pypF ? (pypF.label.split(" — ")[1] || "") : "";
+        // Derive a concise hint: strip the "Last week X." or "Prior year X." prefix and the "e.g. N" suffix
+        const rawHint = pwF.hint || (pwF.placeholder ? pwF.placeholder.replace(/^[^.]+\.\s*/, "").replace(/\s*e\.g\.[^"]*$/, "").trim() : "");
+        return (
+          <div key={i} className="retro-pair">
+            <div className="retro-pair-metric">{metric}</div>
+            <div className="retro-pair-cols">
+              <div className="retro-col">
+                <div className="retro-col-head this-year">Last Week</div>
+                <div className="retro-col-dates">{pwDates}</div>
+                <input
+                  type="text"
+                  inputMode={pwF.type === "number" ? "decimal" : "text"}
+                  value={values[pwF.id] ?? ""}
+                  onChange={e => onChange(pwF.id, e.target.value)}
+                  placeholder={pwF.type === "number" ? "—" : "—"}
+                />
+              </div>
+              {pypF && (
+                <div className="retro-col">
+                  <div className="retro-col-head prior-year">Prior Year Same Week</div>
+                  <div className="retro-col-dates">{pypDates}</div>
+                  <input
+                    type="text"
+                    inputMode={pypF.type === "number" ? "decimal" : "text"}
+                    value={values[pypF.id] ?? ""}
+                    onChange={e => onChange(pypF.id, e.target.value)}
+                    placeholder={pypF.type === "number" ? "—" : "—"}
+                  />
+                </div>
+              )}
+            </div>
+            {rawHint && <div className="retro-pair-hint">{rawHint}</div>}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1000,7 +1050,7 @@ function ManagerForm({ id, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [currentWeekSub, setCurrentWeekSub] = useState(null);
-  const showMonthly = qs.monthly && isFirstMonday();
+  const showMonthly = !!qs.monthly;
   const briefAllowed = isBriefDay();
 
   useEffect(() => {
@@ -1088,8 +1138,8 @@ function ManagerForm({ id, onLogout }) {
                 <div className="bench-desc">Enter last week's actual results and the same week from prior year. Closes the loop before you plan the week ahead.</div>
               </div>
               <div className="sec">
-                <div className="sec-head"><div className="sec-num" style={{ background: "var(--blue)" }}>↺</div><div><div className="sec-title">Last Week — Actual Results</div><div className="sec-desc">Last week (current year) vs. same week one year ago.</div></div></div>
-                {qs.retrospective.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
+                <div className="sec-head"><div className="sec-num" style={{ background: "var(--blue)" }}>↺</div><div><div className="sec-title">Last Week — Actual Results</div><div className="sec-desc">Each row compares last week to the same week last year. Green = this year. Gray = prior year.</div></div></div>
+                <RetroCompare fields={qs.retrospective} values={answers} onChange={set} />
               </div>
             </div>
           )}
@@ -1118,7 +1168,7 @@ function ManagerForm({ id, onLogout }) {
           </div>
           {showMonthly && qs.monthly && (
             <div className="sec">
-              <div className="monthly-banner"><div className="monthly-title">First Monday of the Month — Customer Cohort Report</div><div className="monthly-desc">Pull these from Shopify. This is how we track the health of the delivery customer base over time.</div></div>
+              <div className="monthly-banner"><div className="monthly-title">Monthly Cohort Report — Fill on the First Monday of Each Month</div><div className="monthly-desc">Pull these from Shopify once a month. This tracks the health of the delivery customer base over time. Skip this section on all other weeks.</div></div>
               {qs.monthly.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
             </div>
           )}
