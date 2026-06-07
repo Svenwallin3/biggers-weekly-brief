@@ -878,7 +878,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
             <div className="oi-screen-title">{mgrLabel}</div>
             <div className="oi-screen-sub">Action Items / Tasks</div>
           </div>
-          <button className="logout-form" onClick={onDone}>Done</button>
+          <button className="logout-form" onClick={onDone}>{isBriefDay() && !alreadySubmitted ? "Go to Brief →" : "Done"}</button>
         </div>
 
         {devFocus && (
