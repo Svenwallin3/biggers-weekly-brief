@@ -20,6 +20,7 @@ const getEffectiveDate = () => { const now = new Date(); return now.getDay() ===
 const THIS_WEEK = () => { const b = getWeekBounds(getEffectiveDate()); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
 const PRIOR_YEAR_WEEK = () => { const base = getEffectiveDate(); const py = new Date(base); py.setDate(py.getDate() - 364); const b = getWeekBounds(py); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
 const PRIOR_WEEK = () => { const base = getEffectiveDate(); const pw = new Date(base); pw.setDate(pw.getDate() - 7); const b = getWeekBounds(pw); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
+const PRIOR_YEAR_PRIOR_WEEK = () => { const base = getEffectiveDate(); const py = new Date(base); py.setDate(py.getDate() - 371); const b = getWeekBounds(py); return { monday: b.monday, sunday: b.sunday, label: `${fmt(b.monday)} – ${fmt(b.sunday)}` }; };
 const weekKeyFromMonday = (mon) => { const jan1 = new Date(mon.getFullYear(), 0, 1); const week = Math.ceil(((mon - jan1) / 86400000 + jan1.getDay() + 1) / 7); return `${mon.getFullYear()}-W${String(week).padStart(2, "0")}`; };
 const WEEK_KEY = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; return weekKeyFromMonday(getWeekBounds(base).monday); };
 const WEEK_LABEL = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; const b = getWeekBounds(base); return `${fmt(b.monday)} – ${fmt(b.sunday)}`; };
@@ -177,6 +178,20 @@ const QUESTIONS = () => ({
       { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK().label}`,   type: "number", placeholder: "Clover → Reports → Sales Summary. Divide total sales by transaction count. e.g. 36.50" },
       { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK().label}`, type: "text", placeholder: "Clover → Reports → Categories. e.g. Produce" },
     ],
+    retrospective: [
+      { id: "pw_sales",      label: `Total Sales — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week total sales. Clover → Reports → Sales Summary. Set date range to the dates above. e.g. 11200" },
+      { id: "pyp_sales",     label: `Total Sales — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week. Clover → Reports → Sales Summary. Set date range to dates above. e.g. 10800" },
+      { id: "pw_labor_pct",  label: `Labor % — ${PRIOR_WEEK().label}`,                          type: "number", placeholder: "Last week labor %. Homebase → Reports → Labor vs Sales. e.g. 11.2" },
+      { id: "pyp_labor_pct", label: `Labor % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,               type: "number", placeholder: "Prior year same week labor %. Homebase → same report, set prior year date range. e.g. 10.8" },
+      { id: "pw_txn_count",  label: `Transaction Count — ${PRIOR_WEEK().label}`,                type: "number", placeholder: "Last week transaction count. Clover → Reports → Transactions. e.g. 308" },
+      { id: "pyp_txn_count", label: `Transaction Count — ${PRIOR_YEAR_PRIOR_WEEK().label}`,     type: "number", placeholder: "Prior year same week. Clover → Reports → Transactions. Set date range above. e.g. 290" },
+      { id: "pw_avg_basket", label: `Avg Basket — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week avg basket. Total sales ÷ transaction count. e.g. 37.20" },
+      { id: "pyp_avg_basket",label: `Avg Basket — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week avg basket. e.g. 36.50" },
+      { id: "pw_avg_items",  label: `Avg Items/Sale — ${PRIOR_WEEK().label}`,                   type: "number", placeholder: "Last week avg items per transaction. Clover → Reports → Sales by Item ÷ transactions. e.g. 4.8" },
+      { id: "pyp_avg_items", label: `Avg Items/Sale — ${PRIOR_YEAR_PRIOR_WEEK().label}`,        type: "number", placeholder: "Prior year same week. e.g. 4.5" },
+      { id: "pw_top_cat",    label: `Top Category — ${PRIOR_WEEK().label}`,                     type: "text",   placeholder: "Last week top category. Clover → Reports → Categories. e.g. Produce" },
+      { id: "pyp_top_cat",   label: `Top Category — ${PRIOR_YEAR_PRIOR_WEEK().label}`,          type: "text",   placeholder: "Prior year same week top category. e.g. Produce" },
+    ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $11,400 with labor at 10.8%. Blueberries drove it. We have the same product coming in Tuesday. I am front-loading the blueberry display on the east wall and briefing the team Monday morning to talk them up actively. My target is $12,500.", bad: "Last year was a pretty good week so we will try to match it." },
       { id: "floor_focus", label: "What is the one thing about the floor this week that will most directly affect your number?", type: "textarea", good: "Saturday register coverage. We have a vendor market running simultaneously and need all four lanes staffed by 9am or we get line backup that drives people out before they finish shopping.", bad: "Just need the team focused and doing a good job." },
@@ -197,6 +212,20 @@ const QUESTIONS = () => ({
       { id: "ly_avg_basket", label: `Avg Basket Size — ${PRIOR_YEAR_WEEK().label}`,           type: "number", placeholder: "Clover total sales divided by transaction count. e.g. 34.00" },
       { id: "ly_top_cat",    label: `Top Selling Category — ${PRIOR_YEAR_WEEK().label}`,      type: "text",   placeholder: "Clover → Reports → Categories. e.g. Plants" },
       { id: "maintenance",   label: "Open maintenance or facility issues this week?",        type: "textarea", placeholder: "Describe each issue and how long it has been open. Write 'none' if clear." },
+    ],
+    retrospective: [
+      { id: "pw_sales",      label: `Total Sales — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week total sales. Clover → Reports → Sales Summary. Set date range to dates above. e.g. 7200" },
+      { id: "pyp_sales",     label: `Total Sales — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week. Clover → Reports → Sales Summary. Set date range above. e.g. 6800" },
+      { id: "pw_labor_pct",  label: `Labor % excl. Maya — ${PRIOR_WEEK().label}`,               type: "number", placeholder: "Last week labor % (subtract Maya). Homebase → Reports → Labor vs Sales. e.g. 13.5" },
+      { id: "pyp_labor_pct", label: `Labor % excl. Maya — ${PRIOR_YEAR_PRIOR_WEEK().label}`,    type: "number", placeholder: "Prior year same week. Set date range above. e.g. 13.2" },
+      { id: "pw_txn_count",  label: `Transaction Count — ${PRIOR_WEEK().label}`,                type: "number", placeholder: "Last week transaction count. Clover → Reports → Transactions. e.g. 202" },
+      { id: "pyp_txn_count", label: `Transaction Count — ${PRIOR_YEAR_PRIOR_WEEK().label}`,     type: "number", placeholder: "Prior year same week. e.g. 198" },
+      { id: "pw_avg_basket", label: `Avg Basket — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Last week avg basket. Total sales ÷ transaction count. e.g. 35.60" },
+      { id: "pyp_avg_basket",label: `Avg Basket — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week avg basket. e.g. 34.00" },
+      { id: "pw_avg_items",  label: `Avg Items/Sale — ${PRIOR_WEEK().label}`,                   type: "number", placeholder: "Last week avg items per transaction. Clover → Reports → Sales by Item ÷ transactions. e.g. 4.5" },
+      { id: "pyp_avg_items", label: `Avg Items/Sale — ${PRIOR_YEAR_PRIOR_WEEK().label}`,        type: "number", placeholder: "Prior year same week. e.g. 4.3" },
+      { id: "pw_top_cat",    label: `Top Category — ${PRIOR_WEEK().label}`,                     type: "text",   placeholder: "Last week top category. Clover → Reports → Categories. e.g. Plants" },
+      { id: "pyp_top_cat",   label: `Top Category — ${PRIOR_YEAR_PRIOR_WEEK().label}`,          type: "text",   placeholder: "Prior year same week top category. e.g. Plants" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year CB did $6,800 this week driven by spring plant sales. Same hanging basket inventory arrives Tuesday. I am setting up the outdoor plant area by Wednesday open and briefing the team on the top five varieties so they can answer care questions confidently. My target is $7,400.", bad: "Last year was decent. Hopefully we can match it." },
@@ -228,22 +257,33 @@ const QUESTIONS = () => ({
       ...LEADERSHIP.filter(q => q.id !== "forward_bridge"),
       { id: "forward_bridge", label: "Is there anything you are going to do differently this week?", type: "textarea", hint: "If nothing, write 'none'", good: "Yes — I have been letting slow nights run without adjusting the floor. This week I am cutting one bar staff member early on nights where sales drop below $300 by 9pm instead of waiting until close.", bad: "Not really, things went well." },
     ],
+  },
+
+  emily: {
     kpis: [
-      { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
-      { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK().label}`,     type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
-      { id: "ly_sysco",         label: `Sysco Invoice Total — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "Log in to Sysco.com → Order History. Find invoices from that week. Add them up. e.g. 1640" },
-      { id: "ly_usfoods",       label: `US Foods Invoice Total — ${PRIOR_YEAR_WEEK().label}`,type: "number", placeholder: "Log in to USFoods.com → My Orders → Order History. Find invoices from that week. Add them up. e.g. 580" },
-      { id: "ly_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_WEEK().label}`,         type: "number", placeholder: "Add Sysco + US Foods invoice totals. Divide by kitchen sales. Multiply by 100. e.g. 31" },
-      { id: "ly_top_seller",    label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,    type: "text",   placeholder: "Clover → Reports → Items. Filter kitchen category. e.g. Chicken Salad" },
+      { id: "ly_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_WEEK().label}`,        type: "number", placeholder: "Clover → Reports → Sales Summary. Filter Kitchen category. Set date range to dates above. e.g. 3800" },
+      { id: "ly_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_WEEK().label}`,      type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter kitchen staff. Set same dates. e.g. 27" },
+      { id: "ly_sysco",         label: `Sysco Invoice Total — ${PRIOR_YEAR_WEEK().label}`,  type: "number", placeholder: "Sysco.com → Order History. Find invoices from that week. Add them up. e.g. 1640" },
+      { id: "ly_usfoods",       label: `US Foods Invoice Total — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "USFoods.com → My Orders → Order History. Find invoices from that week. Add them up. e.g. 580" },
+      { id: "ly_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_WEEK().label}`,          type: "number", placeholder: "Add Sysco + US Foods invoice totals. Divide by kitchen sales. Multiply by 100. e.g. 31" },
+      { id: "ly_top_seller",    label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,     type: "text",   placeholder: "Clover → Reports → Items. Filter kitchen category. e.g. Chicken Salad" },
+    ],
+    retrospective: [
+      { id: "pw_kitchen_sales",  label: `Kitchen Sales — ${PRIOR_WEEK().label}`,              type: "number", placeholder: "Last week kitchen total sales. Clover → Reports → Sales Summary. Filter Kitchen. e.g. 3900" },
+      { id: "pyp_kitchen_sales", label: `Kitchen Sales — ${PRIOR_YEAR_PRIOR_WEEK().label}`,   type: "number", placeholder: "Prior year same week. Clover → Reports → Sales Summary. Set date range above. e.g. 3600" },
+      { id: "pw_labor_pct",      label: `Kitchen Labor % — ${PRIOR_WEEK().label}`,            type: "number", placeholder: "Last week kitchen labor %. Homebase → Filter kitchen staff. e.g. 26" },
+      { id: "pyp_labor_pct",     label: `Kitchen Labor % — ${PRIOR_YEAR_PRIOR_WEEK().label}`, type: "number", placeholder: "Prior year same week. Set date range above. e.g. 28" },
+      { id: "pw_food_cost_pct",  label: `Food Cost % — ${PRIOR_WEEK().label}`,                type: "number", placeholder: "Last week food cost. (Sysco + USFoods invoices) ÷ kitchen sales × 100. e.g. 31" },
+      { id: "pyp_food_cost_pct", label: `Food Cost % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,     type: "number", placeholder: "Prior year same week food cost %. e.g. 30" },
     ],
     narrative: [
-      { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $3,800 with food cost at 31%. Chicken salad was the top seller because it was peak summer. Same product is available now. I am increasing batch size by 20% and adding a grab-and-go version to capture lunch traffic. Target is $4,200 with food cost under 30%.", bad: "Should be a similar week. Will try to do a little better." },
+      { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this week's kitchen output to look like?", type: "textarea", good: "Last year this week we did $3,800 with food cost at 31%. Chicken salad was the top seller because it was peak summer. Same product is available now. I am increasing batch size by 20% and adding a grab-and-go version to capture lunch traffic. Target is $4,200 with food cost under 30%.", bad: "Should be a similar week. Will try to do a little better." },
       { id: "market_floor_connection", label: "Is the kitchen menu this week built around what is peaking on the market floor? What specifically connects the two?", type: "textarea", good: "Tomatoes and basil are both peaking on the floor. I added a bruschetta special at the window and a caprese grab-and-go. Both use the same product Tamara is trying to move this week. We coordinated on Tuesday morning.", bad: "We try to use seasonal ingredients when we can." },
       { id: "waste_spoilage", label: "What was thrown out this week, what caused it, and what will you do differently?", type: "textarea", good: "About $80 in corn chowder that did not sell through. I over-produced Monday assuming weekend demand would carry it. It did not. I am cutting the Monday batch by half and making a second smaller batch Thursday instead.", bad: "A little waste but not too bad." },
       { id: "packaging_issues", label: "What production packaging issues arose from last week that need to be addressed, if any?", type: "textarea", hint: "If none, write 'none'", good: "We ran out of the 8oz soup containers mid-week and had to switch to a larger size which threw off pricing. I have reordered and they arrive Thursday. Going forward I am adding a container inventory check to the Monday prep list.", bad: "Nothing major this week." },
       { id: "customer_learning", label: "What did you learn from a customer this week that you would not have known without paying close attention?", type: "textarea", good: "A customer mentioned she comes specifically on Thursdays because the grab-and-go case is freshest then. She is probably not alone. That is a rotation signal worth acting on.", bad: "Customers seemed happy with the food this week." },
       MAINTENANCE_Q,
-      { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Emily: Increase chicken salad batch by 20% by Tuesday open.\n2. Emily: Pull Meez food cost report by Thursday and flag anything over 32%.\n3. Emily: Coordinate with Tamara by Monday noon on what produce is peaking for this week's window special.", bad: "1. Keep kitchen running. 2. Watch food costs. 3. Make good food." },
+      { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Emily: Increase chicken salad batch by 20% by Tuesday open.\n2. Emily: Pull food cost report by Thursday and flag anything over 32%.\n3. Emily: Coordinate with Tamara by Monday noon on what produce is peaking for this week's window special.", bad: "1. Keep kitchen running. 2. Watch food costs. 3. Make good food." },
     ],
     leadership: LEADERSHIP,
   },
@@ -1040,6 +1080,19 @@ function ManagerForm({ id, onLogout }) {
 
       {step === 0 && (
         <div>
+          {qs.retrospective && (
+            <div>
+              <div className="bench-banner" style={{ borderLeftColor: "var(--blue)" }}>
+                <div className="bench-title" style={{ color: "var(--blue)" }}>Last Week — Review Window</div>
+                <div className="bench-dates">{PRIOR_WEEK().label} vs {PRIOR_YEAR_PRIOR_WEEK().label}</div>
+                <div className="bench-desc">Enter last week's actual results and the same week from prior year. Closes the loop before you plan the week ahead.</div>
+              </div>
+              <div className="sec">
+                <div className="sec-head"><div className="sec-num" style={{ background: "var(--blue)" }}>↺</div><div><div className="sec-title">Last Week — Actual Results</div><div className="sec-desc">Last week (current year) vs. same week one year ago.</div></div></div>
+                {qs.retrospective.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
+              </div>
+            </div>
+          )}
           <div className="bench-banner">
             <div className="bench-title">{id === "kate" ? "Prior Week Benchmark Window" : "Prior Year Benchmark Window"}</div>
             <div className="bench-dates">{id === "kate" ? PRIOR_WEEK().label : PRIOR_YEAR_WEEK().label}</div>
@@ -1123,7 +1176,7 @@ function SubModal({ sub, mgrLabel, onClose }) {
   if (!sub) return null;
   const d = sub.data || {};
   const qs = QUESTIONS()[sub.manager_id];
-  const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
+  const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.retrospective || []), ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
   return (
     <div className="sub-modal-backdrop" onClick={onClose}>
       <div className="sub-modal" onClick={e => e.stopPropagation()}>
@@ -1324,6 +1377,32 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${Number(s[key]).toLocaleString()}` : `${s[key]}${prefix}`}</div></div>
                 ) : null)}
               </div>
+              {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct"].some(k => s[k] != null && s[k] !== "") && (
+                <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
+                  <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Last Week vs Prior Year Same Week</div>
+                  <div className="kpi-grid">
+                    {[
+                      { lbl: "Sales", pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${Number(v).toLocaleString()}` },
+                      { lbl: "Labor %", pw: s.pw_labor_pct, pyp: s.pyp_labor_pct, fmt: v => `${v}%` },
+                      { lbl: "Transactions", pw: s.pw_txn_count, pyp: s.pyp_txn_count, fmt: v => v },
+                      { lbl: "Avg Basket", pw: s.pw_avg_basket, pyp: s.pyp_avg_basket, fmt: v => `$${v}` },
+                      { lbl: "Avg Items/Sale", pw: s.pw_avg_items, pyp: s.pyp_avg_items, fmt: v => v },
+                      { lbl: "Top Category", pw: s.pw_top_cat, pyp: s.pyp_top_cat, fmt: v => v },
+                      { lbl: "Food Cost %", pw: s.pw_food_cost_pct, pyp: s.pyp_food_cost_pct, fmt: v => `${v}%` },
+                    ].filter(r => r.pw != null && r.pw !== "").map(r => (
+                      <div key={r.lbl} className="kpi">
+                        <div className="kpi-lbl">{r.lbl}</div>
+                        <div className="kpi-val">{r.fmt(r.pw)}</div>
+                        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>last week</div>
+                        {r.pyp != null && r.pyp !== "" && <>
+                          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
+                          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
+                        </>}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {(s.cohort_loyalists || s.cohort_active || s.cohort_warming || s.cohort_lapsed || s.cohort_f2s_rate) && (
                 <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
                   <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Monthly Customer Cohort</div>
