@@ -1430,7 +1430,7 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
         <div className="mgr-collapse-body" style={{ padding: 22 }}>
           {!s ? <div className="no-sub">No brief submitted for {selectedWeek}.</div> : (
             <div>
-              {[["ly_sales","ly_bar_sales","ly_kitchen_sales","ly_orders","ly_labor_pct","ly_avg_basket","ly_avg_order","ly_food_cost_pct","ly_bev_cost_pct","ly_ig_reach","ly_email_open","ly_fulfill","ly_email1_open","ly_email1_ctr","ly_email2_open","ly_email2_ctr"].some(k => s[k] != null && s[k] !== "") && (
+              {["ly_sales","ly_bar_sales","ly_kitchen_sales","ly_orders","ly_labor_pct","ly_avg_basket","ly_avg_order","ly_food_cost_pct","ly_bev_cost_pct","ly_ig_reach","ly_email_open","ly_fulfill","ly_email1_open","ly_email1_ctr","ly_email2_open","ly_email2_ctr"].some(k => s[k] != null && s[k] !== "") && (
                 <div style={{ marginBottom: 6 }}>
                   <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 6 }}>Looking Ahead — use these to set your target for the coming week</div>
                 </div>
