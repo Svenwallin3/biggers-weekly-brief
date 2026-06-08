@@ -137,6 +137,14 @@ async function logDashboardAccess(managerId) {
   try { await supabase.from("dashboard_activity").insert({ manager_id: managerId, accessed_at: new Date().toISOString() }); } catch (e) { console.error(e); }
 }
 
+// ── DISPLAY HELPERS ───────────────────────────────────────────────────────────
+// Strip currency symbols, commas, and percent signs before parsing to number.
+// Handles cases where managers type "$11,200" or "9.2%" into numeric fields.
+function parseNum(v) {
+  if (v == null || v === "") return NaN;
+  return Number(String(v).replace(/[$,%]/g, "").trim());
+}
+
 // ── QUESTIONS ─────────────────────────────────────────────────────────────────
 const LEADERSHIP = [
   { id: "team_coaching", label: "Who needed direct coaching this week and what specifically did you address?", type: "textarea", good: "Jordan was walking past customers who looked lost. I pulled her aside after the shift, described exactly what I saw, and we role-played the correct approach twice. She executed it correctly the next morning.", bad: "I talked to a couple team members about customer service." },
@@ -1422,28 +1430,33 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
         <div className="mgr-collapse-body" style={{ padding: 22 }}>
           {!s ? <div className="no-sub">No brief submitted for {selectedWeek}.</div> : (
             <div>
+              {[["ly_sales","ly_bar_sales","ly_kitchen_sales","ly_orders","ly_labor_pct","ly_avg_basket","ly_avg_order","ly_food_cost_pct","ly_bev_cost_pct","ly_ig_reach","ly_email_open","ly_fulfill","ly_email1_open","ly_email1_ctr","ly_email2_open","ly_email2_ctr"].some(k => s[k] != null && s[k] !== "") && (
+                <div style={{ marginBottom: 6 }}>
+                  <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 6 }}>Looking Ahead — use these to set your target for the coming week</div>
+                </div>
+              )}
               <div className="kpi-grid">
-                {[["ly_sales","LY Sales","$"],["ly_bar_sales","LY Bar Sales","$"],["ly_kitchen_sales","LY Kitchen Sales","$"],["ly_orders","LY Orders",""],["ly_labor_pct","LY Labor %","%"],["ly_avg_basket","LY Avg Basket","$"],["ly_avg_order","LY Avg Order","$"],["ly_food_cost_pct","LY Food Cost %","%"],["ly_bev_cost_pct","LY Bev Cost %","%"],["ly_ig_reach","LY IG Reach",""],["ly_email_open","LY Email Open","%"],["ly_fulfill","LY Fulfillment %","%"],["ly_email1_open","Email 1 Open","%"],["ly_email1_ctr","Email 1 CTR","%"],["ly_email2_open","Email 2 Open","%"],["ly_email2_ctr","Email 2 CTR","%"]].map(([key, lbl, prefix]) => s[key] != null && s[key] !== "" ? (
-                  <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${Number(s[key]).toLocaleString()}` : `${s[key]}${prefix}`}</div></div>
+                {[["ly_sales","PY Sales","$"],["ly_bar_sales","PY Bar Sales","$"],["ly_kitchen_sales","PY Kitchen Sales","$"],["ly_orders","PY Orders",""],["ly_labor_pct","PY Labor %","%"],["ly_avg_basket","PY Avg Basket","$"],["ly_avg_order","PY Avg Order","$"],["ly_food_cost_pct","PY Food Cost %","%"],["ly_bev_cost_pct","PY Bev Cost %","%"],["ly_ig_reach","PY IG Reach",""],["ly_email_open","PY Email Open","%"],["ly_fulfill","PY Fulfillment %","%"],["ly_email1_open","Email 1 Open","%"],["ly_email1_ctr","Email 1 CTR","%"],["ly_email2_open","Email 2 Open","%"],["ly_email2_ctr","Email 2 CTR","%"]].map(([key, lbl, prefix]) => s[key] != null && s[key] !== "" ? (
+                  <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${parseNum(s[key]).toLocaleString()}` : prefix === "%" ? `${parseNum(s[key])}%` : `${s[key]}${prefix}`}</div></div>
                 ) : null)}
               </div>
               {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct"].some(k => s[k] != null && s[k] !== "") && (
                 <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
-                  <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Last Week vs Prior Year Same Week</div>
+                  <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
                   <div className="kpi-grid">
                     {[
-                      { lbl: "Sales", pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${Number(v).toLocaleString()}` },
-                      { lbl: "Labor %", pw: s.pw_labor_pct, pyp: s.pyp_labor_pct, fmt: v => `${v}%` },
+                      { lbl: "Sales", pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}` },
+                      { lbl: "Labor %", pw: s.pw_labor_pct, pyp: s.pyp_labor_pct, fmt: v => `${parseNum(v)}%` },
                       { lbl: "Transactions", pw: s.pw_txn_count, pyp: s.pyp_txn_count, fmt: v => v },
-                      { lbl: "Avg Basket", pw: s.pw_avg_basket, pyp: s.pyp_avg_basket, fmt: v => `$${v}` },
+                      { lbl: "Avg Basket", pw: s.pw_avg_basket, pyp: s.pyp_avg_basket, fmt: v => `$${parseNum(v).toFixed(2)}` },
                       { lbl: "Avg Items/Sale", pw: s.pw_avg_items, pyp: s.pyp_avg_items, fmt: v => v },
                       { lbl: "Top Category", pw: s.pw_top_cat, pyp: s.pyp_top_cat, fmt: v => v },
-                      { lbl: "Food Cost %", pw: s.pw_food_cost_pct, pyp: s.pyp_food_cost_pct, fmt: v => `${v}%` },
+                      { lbl: "Food Cost %", pw: s.pw_food_cost_pct, pyp: s.pyp_food_cost_pct, fmt: v => `${parseNum(v)}%` },
                     ].filter(r => r.pw != null && r.pw !== "").map(r => (
                       <div key={r.lbl} className="kpi">
                         <div className="kpi-lbl">{r.lbl}</div>
                         <div className="kpi-val">{r.fmt(r.pw)}</div>
-                        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>last week</div>
+                        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>PW</div>
                         {r.pyp != null && r.pyp !== "" && <>
                           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
                           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
