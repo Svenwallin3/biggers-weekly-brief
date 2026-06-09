@@ -111,7 +111,7 @@ async function getAllSubsForManager(managerId) {
 
 // ── SUPABASE: STRATEGIC THREADS ──────────────────────────────────────────────
 async function getStrategicThreads() {
-  try { const { data } = await supabase.from("strategic_threads").select("*").in("status", ["pending", "active", "paused", "closed"]).order("updated_at", { ascending: false }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("strategic_threads").select("*").in("status", ["pending", "active", "paused", "complete", "cancelled", "closed"]).order("updated_at", { ascending: false }); return data || []; } catch { return []; }
 }
 async function addStrategicThread(title, description, openQuestions, horizon) {
   try { const { data, error } = await supabase.from("strategic_threads").insert({ title, description: description || null, open_questions: openQuestions || null, horizon: horizon || "long_term", status: "active", source: "manual" }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
@@ -291,22 +291,40 @@ const QUESTIONS = () => ({
 
   kate: {
     kpis: [
-      { id: "ly_orders",        label: `Total Orders — ${PRIOR_WEEK().label}`,               type: "number", placeholder: "e.g. 19", hint: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count." },
-      { id: "ly_total_sales",   label: `Total Delivery Sales — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
-      { id: "ly_avg_order",     label: `Avg Order Value — ${PRIOR_WEEK().label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard shows this directly. e.g. 86.84" },
-      { id: "ly_fulfill",       label: `Fulfillment Rate % — ${PRIOR_WEEK().label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. e.g. 88" },
-      { id: "ly_top_1",         label: `Top Selling Item — ${PRIOR_WEEK().label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range. Top item by units sold. e.g. Strawberries" },
-      { id: "ly_top_2",         label: `2nd Top Selling Item — ${PRIOR_WEEK().label}`,       type: "text",   placeholder: "Same report, second item. e.g. Blueberries" },
-      { id: "ly_new_customers", label: `New Customers — ${PRIOR_WEEK().label}`,              type: "number", placeholder: "e.g. 4", hint: "Shopify → Customers → filter by 'First order date' set to the prior week date range above. Count results. These are customers whose very first order ever was placed that week." },
-      { id: "ly_reactivations", label: `Reactivated Customers — ${PRIOR_WEEK().label}`,      type: "number", placeholder: "e.g. 3", hint: "Shopify → Customers → filter 'Last order date' is in the prior week date range above AND 'Number of orders' is greater than or equal to 2. Then count how many show a gap of 30+ days between their last two orders. Customers who came back after being dormant." },
-      { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_WEEK().label}`,      type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders that week. e.g. 6.2" },
-      { id: "ly_email_revenue", label: `Revenue from Emails — ${PRIOR_WEEK().label}`,        type: "number", placeholder: "e.g. 480", hint: "Shopify → Marketing → Campaigns. Find all campaigns sent last week. Sum the 'Revenue' column across those campaigns." },
-      { id: "ly_top_category",  label: `Top Category by Revenue — ${PRIOR_WEEK().label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to prior week. Top category by total revenue. e.g. Produce" },
-      { id: "ly_email1_open",   label: `Email 1 Open Rate % — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent last week. Open rate in campaign summary. e.g. 31" },
-      { id: "ly_email1_ctr",    label: `Email 1 CTR % — ${PRIOR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
-      { id: "ly_email2_open",   label: `Email 2 Open Rate % — ${PRIOR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent last week. Open rate. e.g. 28" },
-      { id: "ly_email2_ctr",    label: `Email 2 CTR % — ${PRIOR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
-      { id: "ly_cb_cogs",       label: `Est. CB Inventory Cost Used — ${PRIOR_WEEK().label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
+      { id: "ly_orders",          label: `Total Orders — ${PRIOR_YEAR_WEEK().label}`,               type: "number", placeholder: "e.g. 19", hint: "Shopify → Analytics → Reports → Sales by date. Set date range to the dates above (same week last year). Total order count." },
+      { id: "ly_total_sales",     label: `Total Delivery Sales — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
+      { id: "ly_avg_order",       label: `Avg Order Value — ${PRIOR_YEAR_WEEK().label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard. Set date range to dates above. e.g. 86.84" },
+      { id: "ly_fulfill",         label: `Fulfillment Rate % — ${PRIOR_YEAR_WEEK().label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. Set date range to dates above. e.g. 88" },
+      { id: "ly_top_1",           label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range to dates above. Top item by units sold. e.g. Strawberries" },
+      { id: "ly_top_2",           label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,       type: "text",   placeholder: "Same report, second item. Set date range to dates above. e.g. Blueberries" },
+      { id: "ly_new_customers",   label: `New Customers — ${PRIOR_YEAR_WEEK().label}`,              type: "number", placeholder: "e.g. 4", hint: "Shopify → Customers → filter by 'First order date' set to the date range above. Count results." },
+      { id: "ly_reactivations",   label: `Reactivated Customers — ${PRIOR_YEAR_WEEK().label}`,      type: "number", placeholder: "e.g. 3", hint: "Shopify → Customers → filter 'Last order date' is in the date range above AND 'Number of orders' is at least 2. Count how many show a 30+ day gap between last two orders." },
+      { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_YEAR_WEEK().label}`,        type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders. Set date range to dates above. e.g. 6.2" },
+      { id: "ly_email_revenue",   label: `Revenue from Emails — ${PRIOR_YEAR_WEEK().label}`,        type: "number", placeholder: "e.g. 480", hint: "Shopify → Marketing → Campaigns. Find campaigns sent that week. Sum the 'Revenue' column." },
+      { id: "ly_top_category",    label: `Top Category by Revenue — ${PRIOR_YEAR_WEEK().label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to dates above. Top category by total revenue. e.g. Produce" },
+      { id: "ly_email1_open",     label: `Email 1 Open Rate % — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent that week. Open rate in campaign summary. e.g. 31" },
+      { id: "ly_email1_ctr",      label: `Email 1 CTR % — ${PRIOR_YEAR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
+      { id: "ly_email2_open",     label: `Email 2 Open Rate % — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent that week. Open rate. e.g. 28" },
+      { id: "ly_email2_ctr",      label: `Email 2 CTR % — ${PRIOR_YEAR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
+      { id: "ly_cb_cogs",         label: `Est. CB Inventory Cost Used — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
+    ],
+    retrospective: [
+      { id: "pw_orders",          label: `Total Orders — ${PRIOR_WEEK().label}`,                         type: "number", placeholder: "Shopify → Analytics → Reports → Sales by date. Set date range to dates above. Total order count. e.g. 22" },
+      { id: "pyp_orders",         label: `Total Orders — ${PRIOR_YEAR_PRIOR_WEEK().label}`,              type: "number", placeholder: "Same Shopify report — set date range to the prior year dates above. e.g. 19" },
+      { id: "pw_total_sales",     label: `Total Delivery Sales — ${PRIOR_WEEK().label}`,                 type: "number", placeholder: "Shopify total sales column. Set date range to dates above. e.g. 1820" },
+      { id: "pyp_total_sales",    label: `Total Delivery Sales — ${PRIOR_YEAR_PRIOR_WEEK().label}`,      type: "number", placeholder: "Same Shopify report — set date range to prior year dates above. e.g. 1650" },
+      { id: "pw_avg_order",       label: `Avg Order Value — ${PRIOR_WEEK().label}`,                      type: "number", placeholder: "Total sales ÷ total orders. Set date range to dates above. e.g. 82.73" },
+      { id: "pyp_avg_order",      label: `Avg Order Value — ${PRIOR_YEAR_PRIOR_WEEK().label}`,           type: "number", placeholder: "Same calculation — set date range to prior year dates above. e.g. 86.84" },
+      { id: "pw_fulfill",         label: `Fulfillment Rate % — ${PRIOR_WEEK().label}`,                   type: "number", placeholder: "Orders fully fulfilled ÷ total orders × 100. Set date range to dates above. e.g. 91" },
+      { id: "pyp_fulfill",        label: `Fulfillment Rate % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,        type: "number", placeholder: "Same calculation — set date range to prior year dates above. e.g. 88" },
+      { id: "pw_items_per_order", label: `Avg Items Per Order — ${PRIOR_WEEK().label}`,                  type: "number", placeholder: "Total units sold ÷ total orders. Set date range to dates above. e.g. 6.8" },
+      { id: "pyp_items_per_order",label: `Avg Items Per Order — ${PRIOR_YEAR_PRIOR_WEEK().label}`,       type: "number", placeholder: "Same calculation — set date range to prior year dates above. e.g. 6.2" },
+      { id: "pw_top_1",           label: `Top Selling Item — ${PRIOR_WEEK().label}`,                     type: "text",   placeholder: "Shopify → Analytics → Sales by product. Set date range to dates above. Top item by units. e.g. Strawberries" },
+      { id: "pyp_top_1",          label: `Top Selling Item — ${PRIOR_YEAR_PRIOR_WEEK().label}`,          type: "text",   placeholder: "Same report — set date range to prior year dates above. e.g. Blueberries" },
+      { id: "pw_email1_open",     label: `Email 1 Open Rate % — ${PRIOR_WEEK().label}`,                  type: "number", placeholder: "Shopify Email → Campaigns. First email sent last week. Open rate. e.g. 34" },
+      { id: "pyp_email1_open",    label: `Email 1 Open Rate % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,       type: "number", placeholder: "Same campaign screen — find the first email from that prior year week. e.g. 31" },
+      { id: "pw_email1_ctr",      label: `Email 1 CTR % — ${PRIOR_WEEK().label}`,                        type: "number", placeholder: "CTR = clicked ÷ delivered. Last week's first email. e.g. 5.2" },
+      { id: "pyp_email1_ctr",     label: `Email 1 CTR % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,             type: "number", placeholder: "Same calculation — prior year first email. e.g. 4.8" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did 19 orders at $86.84 average. Strawberries were the top seller and we have the same product available now. Last year I did not lead the email with a specific bundle. This week I am opening with a strawberry and kitchen item bundle and sending Email 1 on Wednesday at 10am instead of Thursday. Target is 24 orders at $90 average.", bad: "Should be a decent week. Will try to beat last year." },
@@ -326,6 +344,7 @@ const QUESTIONS = () => ({
       { id: "cohort_lapsed", label: "Lapsed — last order 61–120 days ago", type: "number", placeholder: "Shopify → Customers → filter 'Last order date' is between 61 and 120 days ago. Count results. e.g. 9" },
       { id: "cohort_f2s_rate", label: "First-to-Second Rate — % of first-time buyers from 30–60 days ago who placed a second order", type: "number", placeholder: "Shopify → Customers → filter 'First order date' is between 30 and 60 days ago. Count total (A). Then filter same group AND 'Number of orders' is greater than or equal to 2. Count that subset (B). Divide B by A and multiply by 100. e.g. 38" },
       { id: "cohort_action", label: "What action are you taking this month on each customer bucket?", type: "textarea", good: "Loyalists: No action needed, they are healthy. Active: Seasonal product email tied to something they have ordered before. Warming: Personal reach-out referencing their last order and what is in season now. Lapsed: One targeted email with a specific product hook. No response in two weeks, move to general newsletter. F2S: Review which first-time buyers have not returned and add them to the warming outreach list.", bad: "Will send emails to people who have not ordered in a while." },
+      { id: "cohort_reengagement", label: "Re-engagement email this month: who is in the segment and what is the specific message?", type: "textarea", hint: "Target: customers who have not ordered in 60–150 days but placed at least 2 orders total. Pull from Shopify → Customers. Describe the exact segment size, the subject line hook, and when it sends or sent.", good: "22 customers in Warming and Lapsed combined. Sent Wednesday at 10am. Subject: 'Your strawberries are back.' Body references what they bought last time and names the specific product back in stock. 4 orders came in within 48 hours.", bad: "Sent an email to people who haven't ordered in a while." },
       { id: "list_growth", label: "Net email list change this month (new subscribers minus unsubscribes)", type: "number", placeholder: "Shopify Email → Subscribers. Compare this month's total to last month's total. e.g. +14" },
     ],
   },
@@ -1058,7 +1077,7 @@ function ManagerForm({ id, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [currentWeekSub, setCurrentWeekSub] = useState(null);
-  const showMonthly = !!qs.monthly;
+  const showMonthly = !!qs.monthly && isFirstMonday();
   const briefAllowed = isBriefDay();
 
   useEffect(() => {
@@ -1152,12 +1171,12 @@ function ManagerForm({ id, onLogout }) {
             </div>
           )}
           <div className="bench-banner">
-            <div className="bench-title">{id === "kate" ? "Prior Week Benchmark Window" : "Prior Year Benchmark Window"}</div>
-            <div className="bench-dates">{id === "kate" ? PRIOR_WEEK().label : PRIOR_YEAR_WEEK().label}</div>
+            <div className="bench-title">Prior Year Benchmark Window</div>
+            <div className="bench-dates">{PRIOR_YEAR_WEEK().label}</div>
             <div className="bench-desc">Pull all numbers below from this exact date range. Every field label shows you where to find it in your system.</div>
           </div>
           <div className="sec">
-            <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">{id === "kate" ? "Prior Week — Benchmark Numbers" : "Same Week Last Year — Benchmark Numbers"}</div><div className="sec-desc">These give you and the CEO a clear target for the week ahead.</div></div></div>
+            <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">Same Week Last Year — Benchmark Numbers</div><div className="sec-desc">These give you and the CEO a clear target for the week ahead.</div></div></div>
             {qs.kpis.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
           </div>
           <button className="btn" onClick={() => setStep(1)}>Next: Performance & Plan →</button>
@@ -1430,17 +1449,23 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
         <div className="mgr-collapse-body" style={{ padding: 22 }}>
           {!s ? <div className="no-sub">No brief submitted for {selectedWeek}.</div> : (
             <div>
-              {["ly_sales","ly_bar_sales","ly_kitchen_sales","ly_orders","ly_labor_pct","ly_avg_basket","ly_avg_order","ly_food_cost_pct","ly_bev_cost_pct","ly_ig_reach","ly_email_open","ly_fulfill","ly_email1_open","ly_email1_ctr","ly_email2_open","ly_email2_ctr"].some(k => s[k] != null && s[k] !== "") && (
-                <div style={{ marginBottom: 6 }}>
-                  <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 6 }}>Looking Ahead — use these to set your target for the coming week</div>
+              {qs?.kpis?.some(q => s[q.id] != null && s[q.id] !== "") && (
+                <div style={{ marginBottom: 18 }}>
+                  <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 8 }}>Prior Year Same Week — use these to set targets for the coming week</div>
+                  <div className="kpi-grid">
+                    {qs.kpis.filter(q => s[q.id] != null && s[q.id] !== "").map(q => {
+                      const shortLbl = q.label.split(" — ")[0];
+                      const v = s[q.id];
+                      let display;
+                      if (/pct|_open|_ctr|fulfill/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `${n}%`; }
+                      else if (/sales|basket|avg_order|avg_basket|revenue|cogs/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `$${n.toLocaleString()}`; }
+                      else { display = String(v); }
+                      return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div></div>;
+                    })}
+                  </div>
                 </div>
               )}
-              <div className="kpi-grid">
-                {[["ly_sales","PY Sales","$"],["ly_bar_sales","PY Bar Sales","$"],["ly_kitchen_sales","PY Kitchen Sales","$"],["ly_orders","PY Orders",""],["ly_labor_pct","PY Labor %","%"],["ly_avg_basket","PY Avg Basket","$"],["ly_avg_order","PY Avg Order","$"],["ly_food_cost_pct","PY Food Cost %","%"],["ly_bev_cost_pct","PY Bev Cost %","%"],["ly_ig_reach","PY IG Reach",""],["ly_email_open","PY Email Open","%"],["ly_fulfill","PY Fulfillment %","%"],["ly_email1_open","Email 1 Open","%"],["ly_email1_ctr","Email 1 CTR","%"],["ly_email2_open","Email 2 Open","%"],["ly_email2_ctr","Email 2 CTR","%"]].map(([key, lbl, prefix]) => s[key] != null && s[key] !== "" ? (
-                  <div key={key} className="kpi"><div className="kpi-lbl">{lbl}</div><div className="kpi-val">{prefix === "$" ? `$${parseNum(s[key]).toLocaleString()}` : prefix === "%" ? `${parseNum(s[key])}%` : `${s[key]}${prefix}`}</div></div>
-                ) : null)}
-              </div>
-              {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct"].some(k => s[k] != null && s[k] !== "") && (
+              {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order"].some(k => s[k] != null && s[k] !== "") && (
                 <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
                   <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
                   <div className="kpi-grid">
@@ -1448,10 +1473,18 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                       { lbl: "Sales", pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}` },
                       { lbl: "Labor %", pw: s.pw_labor_pct, pyp: s.pyp_labor_pct, fmt: v => `${parseNum(v)}%` },
                       { lbl: "Transactions", pw: s.pw_txn_count, pyp: s.pyp_txn_count, fmt: v => v },
-                      { lbl: "Avg Basket", pw: s.pw_avg_basket, pyp: s.pyp_avg_basket, fmt: v => `$${parseNum(v).toFixed(2)}` },
+                      { lbl: "Avg Basket", pw: s.pw_avg_basket, pyp: s.pyp_avg_basket, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
                       { lbl: "Avg Items/Sale", pw: s.pw_avg_items, pyp: s.pyp_avg_items, fmt: v => v },
                       { lbl: "Top Category", pw: s.pw_top_cat, pyp: s.pyp_top_cat, fmt: v => v },
                       { lbl: "Food Cost %", pw: s.pw_food_cost_pct, pyp: s.pyp_food_cost_pct, fmt: v => `${parseNum(v)}%` },
+                      { lbl: "Delivery Orders", pw: s.pw_orders, pyp: s.pyp_orders, fmt: v => v },
+                      { lbl: "Delivery Sales", pw: s.pw_total_sales, pyp: s.pyp_total_sales, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; } },
+                      { lbl: "Avg Order", pw: s.pw_avg_order, pyp: s.pyp_avg_order, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
+                      { lbl: "Fulfillment %", pw: s.pw_fulfill, pyp: s.pyp_fulfill, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
+                      { lbl: "Items/Order", pw: s.pw_items_per_order, pyp: s.pyp_items_per_order, fmt: v => v },
+                      { lbl: "Top Item", pw: s.pw_top_1, pyp: s.pyp_top_1, fmt: v => v },
+                      { lbl: "Email 1 Open %", pw: s.pw_email1_open, pyp: s.pyp_email1_open, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
+                      { lbl: "Email 1 CTR %", pw: s.pw_email1_ctr, pyp: s.pyp_email1_ctr, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
                     ].filter(r => r.pw != null && r.pw !== "").map(r => (
                       <div key={r.lbl} className="kpi">
                         <div className="kpi-lbl">{r.lbl}</div>
@@ -1477,9 +1510,11 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                     {s.cohort_f2s_rate && <div className="kpi"><div className="kpi-lbl">First-to-Second Rate</div><div className="kpi-val">{s.cohort_f2s_rate}%</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 4, lineHeight: 1.4 }}>% of first-time buyers from 30–60 days ago who placed a 2nd order</div></div>}
                   </div>
                   {s.cohort_action && <div style={{ marginTop: 10 }}><div className="r-lbl">Retention Actions</div><div className="r-text">{s.cohort_action}</div></div>}
+                  {s.cohort_reengagement && <div style={{ marginTop: 10, borderTop: "1px solid #c8dff5", paddingTop: 10 }}><div className="r-lbl" style={{ color: "var(--blue)" }}>Re-engagement Email</div><div className="r-text">{s.cohort_reengagement}</div></div>}
+                  {s.list_growth != null && s.list_growth !== "" && <div style={{ marginTop: 10 }}><div className="r-lbl">Email List Growth (Month)</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 14, fontWeight: 500, color: Number(s.list_growth) >= 0 ? "var(--green)" : "var(--warn)" }}>{Number(s.list_growth) > 0 ? `+${s.list_growth}` : s.list_growth} subscribers</div></div>}
                 </div>
               )}
-              {allQs.filter(q => s[q.id] && !["cohort_loyalists","cohort_active","cohort_warming","cohort_lapsed","cohort_f2s_rate","cohort_action","list_growth"].includes(q.id)).map(q => (
+              {allQs.filter(q => s[q.id] && !["cohort_loyalists","cohort_active","cohort_warming","cohort_lapsed","cohort_f2s_rate","cohort_action","cohort_reengagement","list_growth"].includes(q.id)).map(q => (
                 <div key={q.id} className="r-block">
                   <div className="r-q">{q.label}</div>
                   {q.type === "select" ? <div className="r-text" style={{ fontWeight: 600 }}>{s[q.id]}</div> : <div className="r-text">{s[q.id]}</div>}
@@ -1741,7 +1776,22 @@ function PendingThreadCard({ thread, onAccept, onDelete }) {
 }
 
 // ── STRATEGY THREAD CARD ──────────────────────────────────────────────────────
-function StrategyThreadCard({ thread, onPause, onReactivate, onClose, onConvert }) {
+const THREAD_STATUS_OPTIONS = [
+  { value: "active",    label: "Active",    color: "#16a34a" },
+  { value: "paused",    label: "Paused",    color: "#d97706" },
+  { value: "complete",  label: "Complete",  color: "#2563eb" },
+  { value: "cancelled", label: "Cancelled", color: "#6b7280" },
+];
+
+function StrategyThreadCard({ thread, onStatusChange, onConvert }) {
+  const [moving, setMoving] = useState(false);
+  const current = THREAD_STATUS_OPTIONS.find(o => o.value === thread.status);
+  const others = THREAD_STATUS_OPTIONS.filter(o => o.value !== thread.status);
+  const handleMove = async (newStatus) => {
+    setMoving(true);
+    await onStatusChange(thread.id, newStatus);
+    setMoving(false);
+  };
   return (
     <div className="st-card">
       <div className="st-head">
@@ -1750,7 +1800,10 @@ function StrategyThreadCard({ thread, onPause, onReactivate, onClose, onConvert 
           <div className="st-updated">Updated {new Date(thread.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}{thread.source && thread.source !== "manual" ? ` · via ${thread.source}` : ""}</div>
         </div>
         <div className="st-badges">
-          <span className={`st-badge ${thread.status === "active" ? "st-badge-active" : "st-badge-paused"}`}>{thread.status}</span>
+          <span className={`st-badge ${thread.status === "active" ? "st-badge-active" : thread.status === "paused" ? "st-badge-paused" : ""}`}
+            style={thread.status === "complete" ? { background: "#dbeafe", color: "#1d4ed8" } : thread.status === "cancelled" ? { background: "#f3f4f6", color: "#6b7280" } : {}}>
+            {current?.label || thread.status}
+          </span>
           <span className={`st-badge ${thread.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{thread.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
         </div>
       </div>
@@ -1759,11 +1812,15 @@ function StrategyThreadCard({ thread, onPause, onReactivate, onClose, onConvert 
         {thread.open_questions && <div className="st-section"><div className="st-section-lbl">Open Questions</div><div className="st-section-text">{thread.open_questions}</div></div>}
         {thread.last_advisor_note && <div className="st-section"><div className="st-section-lbl">Latest Advisor Note</div><div className="st-advisor">{thread.last_advisor_note}</div></div>}
         <div className="st-actions">
-          {thread.status === "active"
-            ? <button className="st-btn st-btn-pause" onClick={() => onPause(thread.id)}>Pause</button>
-            : <button className="st-btn st-btn-open" onClick={() => onReactivate(thread.id)}>Reactivate</button>}
-          <button className="st-btn st-btn-close" onClick={() => onClose(thread.id, thread.title)}>Close</button>
-          <button className="st-btn st-btn-convert" onClick={() => onConvert(thread.id, thread.title)}>Convert to Task</button>
+          <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em", marginRight: 6 }}>Move to:</span>
+          {others.map(opt => (
+            <button key={opt.value} className="st-btn" disabled={moving}
+              style={{ background: opt.color, color: "#fff", border: "none", opacity: moving ? 0.6 : 1 }}
+              onClick={() => handleMove(opt.value)}>
+              {opt.label}
+            </button>
+          ))}
+          <button className="st-btn st-btn-convert" onClick={() => onConvert(thread.id, thread.title)}>→ Task</button>
         </div>
       </div>
     </div>
@@ -2133,12 +2190,14 @@ function Dashboard({ onLogout }) {
           )}
 
           {threadsLoading ? <div className="st-empty">Loading threads...</div> : (() => {
-            const pendingThreads = threads.filter(t => t.status === "pending");
-            const activeThreads = threads.filter(t => t.status === "active");
-            const pausedThreads = threads.filter(t => t.status === "paused");
-            const archivedThreads = threads.filter(t => t.status === "closed");
+            const pendingThreads  = threads.filter(t => t.status === "pending");
+            const activeThreads   = threads.filter(t => t.status === "active");
+            const pausedThreads   = threads.filter(t => t.status === "paused");
+            const archivedThreads = threads.filter(t => ["complete","cancelled","closed"].includes(t.status));
+            const statusLabel = { complete: "Complete", cancelled: "Cancelled", closed: "Closed" };
             return (
               <div>
+                {/* ── PENDING ── */}
                 {pendingThreads.length > 0 && (
                   <div style={{ marginBottom: 28 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
@@ -2156,6 +2215,7 @@ function Dashboard({ onLogout }) {
                   </div>
                 )}
 
+                {/* ── ACTIVE ── */}
                 <div style={{ marginBottom: 28 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
                     <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#1a4a0e", fontWeight: 600 }}>Active</span>
@@ -2164,46 +2224,39 @@ function Dashboard({ onLogout }) {
                   {activeThreads.length === 0 ? (
                     <div className="st-empty" style={{ padding: "24px 20px" }}>
                       <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 16, fontWeight: 700, color: "#6b4fbb", marginBottom: 6 }}>No active threads</div>
-                      <div style={{ fontSize: 13, lineHeight: 1.6 }}>Add one above. The brief agent will propose threads automatically.</div>
+                      <div style={{ fontSize: 13, lineHeight: 1.6 }}>Add one above or approve a pending thread.</div>
                     </div>
                   ) : activeThreads.map(t => (
-                    <StrategyThreadCard
-                      key={t.id}
-                      thread={t}
-                      onPause={(id) => handleThreadStatus(id, "paused")}
-                      onClose={(id, title) => { if (window.confirm(`Close "${title}"?`)) handleThreadStatus(id, "closed"); }}
+                    <StrategyThreadCard key={t.id} thread={t}
+                      onStatusChange={handleThreadStatus}
                       onConvert={(id, title) => setConvertModal({ threadId: id, threadTitle: title, taskText: title, assigneeId: "ceo", dueDate: "" })}
                     />
                   ))}
                 </div>
 
+                {/* ── PAUSED ── */}
                 {pausedThreads.length > 0 && (
                   <div style={{ marginBottom: 28 }}>
-                    <div className="st-group-header" onClick={() => setPausedOpen(o => !o)}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <span className="st-group-label">Paused</span>
-                        <span className="st-group-count">{pausedThreads.length} thread{pausedThreads.length !== 1 ? "s" : ""}</span>
-                      </div>
-                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink4)" }}>{pausedOpen ? "▲" : "▼"}</span>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#92400e", fontWeight: 600 }}>Paused</span>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, padding: "2px 8px", background: "#fef3c7", color: "#92400e", borderRadius: 3 }}>{pausedThreads.length}</span>
                     </div>
-                    {pausedOpen && pausedThreads.map(t => (
-                      <StrategyThreadCard
-                        key={t.id}
-                        thread={t}
-                        onReactivate={(id) => handleThreadStatus(id, "active")}
-                        onClose={(id, title) => { if (window.confirm(`Close "${title}"?`)) handleThreadStatus(id, "closed"); }}
+                    {pausedThreads.map(t => (
+                      <StrategyThreadCard key={t.id} thread={t}
+                        onStatusChange={handleThreadStatus}
                         onConvert={(id, title) => setConvertModal({ threadId: id, threadTitle: title, taskText: title, assigneeId: "ceo", dueDate: "" })}
                       />
                     ))}
                   </div>
                 )}
 
+                {/* ── ARCHIVE (complete / cancelled / closed) ── */}
                 {archivedThreads.length > 0 && (
                   <div>
                     <div className="st-group-header" onClick={() => setArchiveOpen(o => !o)}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <span className="st-group-label">Archive</span>
-                        <span className="st-group-count">{archivedThreads.length} closed thread{archivedThreads.length !== 1 ? "s" : ""}</span>
+                        <span className="st-group-count">{archivedThreads.length} thread{archivedThreads.length !== 1 ? "s" : ""}</span>
                       </div>
                       <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink4)" }}>{archiveOpen ? "▲" : "▼"}</span>
                     </div>
@@ -2211,11 +2264,14 @@ function Dashboard({ onLogout }) {
                       <div key={t.id} className="st-archived-card">
                         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
                           <div style={{ flex: 1 }}>
-                            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 700, color: "var(--ink3)", marginBottom: 3 }}>{t.title}</div>
-                            <div className="st-updated">Closed {new Date(t.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
+                              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 700, color: "var(--ink3)" }}>{t.title}</div>
+                              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, padding: "2px 7px", borderRadius: 3, background: t.status === "complete" ? "#dbeafe" : "#f3f4f6", color: t.status === "complete" ? "#1d4ed8" : "#6b7280", textTransform: "uppercase", letterSpacing: ".06em" }}>{statusLabel[t.status] || t.status}</span>
+                            </div>
+                            <div className="st-updated">{new Date(t.updated_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
                             {t.description && <div style={{ fontSize: 13, color: "var(--ink3)", marginTop: 6, lineHeight: 1.5 }}>{t.description}</div>}
                           </div>
-                          <button className="st-btn st-btn-open" style={{ flexShrink: 0 }} onClick={() => handleThreadStatus(t.id, "active")}>Reopen</button>
+                          <button className="st-btn st-btn-open" style={{ flexShrink: 0 }} onClick={() => handleThreadStatus(t.id, "active")}>Reactivate</button>
                         </div>
                       </div>
                     ))}
