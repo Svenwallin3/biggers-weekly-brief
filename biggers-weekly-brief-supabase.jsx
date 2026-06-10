@@ -137,7 +137,11 @@ async function resolveThreadNote(id, resolvesQuestionId) {
   try { await supabase.from("thread_notes").update({ resolved: true, resolved_at: new Date().toISOString(), resolves_question_id: resolvesQuestionId || null, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
 async function deleteThreadNote(id) {
-  try { await supabase.from("thread_notes").delete().eq("id", id); } catch (e) { console.error(e); }
+  try {
+    const { error } = await supabase.from("thread_notes").delete().eq("id", id);
+    if (error) { console.error("deleteThreadNote error:", error); return { error }; }
+    return { error: null };
+  } catch (e) { console.error(e); return { error: e }; }
 }
 
 // ── SUPABASE: DISMISSED ESCALATIONS ──────────────────────────────────────────
@@ -1848,35 +1852,39 @@ const THREAD_STATUS_OPTIONS = [
 ];
 
 function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated }) {
-  const [moving, setMoving]           = useState(false);
-  // Inline field editing
-  const [editField, setEditField]     = useState(null); // 'title' | 'description' | 'open_questions'
-  const [editVal, setEditVal]         = useState("");
-  const [saving, setSaving]           = useState(false);
+  const [moving, setMoving]             = useState(false);
+  const [advisorOpen, setAdvisorOpen]   = useState(false);
+  // Inline field editing (title and description only)
+  const [editField, setEditField]       = useState(null);
+  const [editVal, setEditVal]           = useState("");
+  const [saving, setSaving]             = useState(false);
   // Knowledge log
-  const [notesOpen, setNotesOpen]     = useState(false);
-  const [notes, setNotes]             = useState([]);
-  const [notesLoaded, setNotesLoaded] = useState(false);
+  const [notesOpen, setNotesOpen]       = useState(false);
+  const [notes, setNotes]               = useState([]);
+  const [notesLoaded, setNotesLoaded]   = useState(false);
   const [notesLoading, setNotesLoading] = useState(false);
-  // Add note form
-  const [addingNote, setAddingNote]       = useState(false);
-  const [newNoteText, setNewNoteText]     = useState("");
-  const [newNoteType, setNewNoteType]     = useState("note");
+  // Add entry form
+  const [addingNote, setAddingNote]         = useState(false);
+  const [newNoteText, setNewNoteText]       = useState("");
+  const [newNoteType, setNewNoteType]       = useState("update");
   const [newNoteResolvesId, setNewNoteResolvesId] = useState("");
-  const [addingSaving, setAddingSaving]   = useState(false);
+  const [addingSaving, setAddingSaving]     = useState(false);
   // Edit a note
-  const [editNoteId, setEditNoteId]     = useState(null);
-  const [editNoteText, setEditNoteText] = useState("");
+  const [editNoteId, setEditNoteId]         = useState(null);
+  const [editNoteText, setEditNoteText]     = useState("");
   // Resolve a question
-  const [resolveNoteId, setResolveNoteId]         = useState(null);
+  const [resolveNoteId, setResolveNoteId]             = useState(null);
   const [resolveDecisionText, setResolveDecisionText] = useState("");
 
   const current = THREAD_STATUS_OPTIONS.find(o => o.value === thread.status);
   const others  = THREAD_STATUS_OPTIONS.filter(o => o.value !== thread.status);
-  const NOTE_TYPES  = ["note", "decision", "question", "update"];
-  const NOTE_LABELS = { note: "Note", decision: "Decision", question: "Question", update: "Update" };
+
+  // 3 types only — Update covers general notes
+  const NOTE_TYPES  = ["question", "decision", "update"];
+  const NOTE_LABELS = { question: "Question", decision: "Decision", update: "Update" };
+
   const fmtDate = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  const fmtTime = iso => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const fmtFull = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 
   const handleMove = async (newStatus) => {
     setMoving(true);
@@ -1913,7 +1921,7 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
     setEditVal("");
   };
 
-  // ── Add note ──────────────────────────────────────────────────────────────────
+  // ── Add entry ─────────────────────────────────────────────────────────────────
   const handleAddNote = async () => {
     if (!newNoteText.trim()) return;
     setAddingSaving(true);
@@ -1926,11 +1934,11 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
       }
       setNotes(prev => [...prev, result]);
     }
-    setNewNoteText(""); setNewNoteType("note"); setNewNoteResolvesId("");
+    setNewNoteText(""); setNewNoteType("update"); setNewNoteResolvesId("");
     setAddingNote(false); setAddingSaving(false);
   };
 
-  // ── Edit note ─────────────────────────────────────────────────────────────────
+  // ── Edit entry ────────────────────────────────────────────────────────────────
   const startEditNote = (note) => { setEditNoteId(note.id); setEditNoteText(note.note_text); setResolveNoteId(null); };
   const saveEditNote = async () => {
     if (!editNoteText.trim()) return;
@@ -1952,10 +1960,14 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
     setResolveNoteId(null); setResolveDecisionText("");
   };
 
-  // ── Delete note ───────────────────────────────────────────────────────────────
+  // ── Delete entry ──────────────────────────────────────────────────────────────
   const handleDeleteNote = async (id) => {
-    await deleteThreadNote(id);
-    setNotes(prev => prev.filter(n => n.id !== id));
+    const { error } = await deleteThreadNote(id);
+    if (!error) {
+      setNotes(prev => prev.filter(n => n.id !== id));
+    } else {
+      alert("Could not delete this entry. Check the browser console for details.");
+    }
   };
 
   const openQuestions = notes.filter(n => n.note_type === "question" && !n.resolved);
@@ -1965,7 +1977,8 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
     <div className="st-card">
       {/* ── Head ── */}
       <div className="st-head">
-        <div style={{ flex: 1 }}>
+        {/* Left: title + move buttons + updated */}
+        <div style={{ flex: 1, minWidth: 0 }}>
           {editField === "title" ? (
             <div>
               <input className="st-inline-input" value={editVal} autoFocus
@@ -1982,14 +1995,29 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
               <button className="st-edit-icon" title="Edit title" onClick={() => startEdit("title", thread.title)}>✎</button>
             </div>
           )}
+          {/* Status move buttons — inline under title */}
+          <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 8, marginBottom: 4 }}>
+            {others.map(opt => (
+              <button key={opt.value} className="st-btn" disabled={moving}
+                style={{ background: opt.color, color: "#fff", border: "none", fontSize: 9, padding: "3px 10px", opacity: moving ? 0.6 : 1 }}
+                onClick={() => handleMove(opt.value)}>
+                → {opt.label}
+              </button>
+            ))}
+            <button className="st-btn st-btn-convert" style={{ fontSize: 9, padding: "3px 10px" }}
+              onClick={() => onConvert(thread.id, thread.title)}>→ Task</button>
+          </div>
           <div className="st-updated">Updated {fmtDate(thread.updated_at)}{thread.source && thread.source !== "manual" ? ` · via ${thread.source}` : ""}</div>
         </div>
-        <div className="st-badges">
-          <span className={`st-badge ${thread.status === "active" ? "st-badge-active" : thread.status === "paused" ? "st-badge-paused" : ""}`}
-            style={thread.status === "complete" ? { background: "#dbeafe", color: "#1d4ed8" } : thread.status === "cancelled" ? { background: "#f3f4f6", color: "#6b7280" } : {}}>
-            {current?.label || thread.status}
-          </span>
-          <span className={`st-badge ${thread.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{thread.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
+        {/* Right: badges only */}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
+          <div className="st-badges">
+            <span className={`st-badge ${thread.status === "active" ? "st-badge-active" : thread.status === "paused" ? "st-badge-paused" : ""}`}
+              style={thread.status === "complete" ? { background: "#dbeafe", color: "#1d4ed8" } : thread.status === "cancelled" ? { background: "#f3f4f6", color: "#6b7280" } : {}}>
+              {current?.label || thread.status}
+            </span>
+            <span className={`st-badge ${thread.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{thread.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
+          </div>
         </div>
       </div>
 
@@ -2016,32 +2044,14 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
           )}
         </div>
 
-        {/* Open Questions field */}
-        <div className="st-section">
-          <div className="st-section-lbl">Open Questions</div>
-          {editField === "open_questions" ? (
-            <div>
-              <textarea className="st-inline-textarea" value={editVal} autoFocus rows={3} onChange={e => setEditVal(e.target.value)} />
-              <div className="st-inline-actions">
-                <button className="st-inline-save" onClick={saveEdit} disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-                <button className="st-inline-cancel" onClick={cancelEdit}>Cancel</button>
-              </div>
-            </div>
-          ) : (
-            <div className="st-inline-edit-wrap">
-              <div className="st-section-text" style={{ flex: 1 }}>
-                {thread.open_questions || <span style={{ color: "#b0a3d4", fontStyle: "italic" }}>None noted.</span>}
-              </div>
-              <button className="st-edit-icon" title="Edit open questions" onClick={() => startEdit("open_questions", thread.open_questions)}>✎</button>
-            </div>
-          )}
-        </div>
-
-        {/* Advisor note (read-only) */}
+        {/* Advisor note — collapsed by default */}
         {thread.last_advisor_note && (
           <div className="st-section">
-            <div className="st-section-lbl">Latest Advisor Note</div>
-            <div className="st-advisor">{thread.last_advisor_note}</div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }} onClick={() => setAdvisorOpen(o => !o)}>
+              <div className="st-section-lbl" style={{ marginBottom: 0 }}>Advisor Note</div>
+              <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#8a7ab0" }}>{advisorOpen ? "▾ hide" : "▸ show"}</span>
+            </div>
+            {advisorOpen && <div className="st-advisor" style={{ marginTop: 8 }}>{thread.last_advisor_note}</div>}
           </div>
         )}
 
@@ -2062,42 +2072,49 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
             <>
               {notesLoading && <div style={{ fontSize: 12, color: "#b0a3d4", padding: "4px 0" }}>Loading…</div>}
               {!notesLoading && notes.length === 0 && !addingNote && (
-                <div style={{ fontSize: 12, color: "#b0a3d4", fontStyle: "italic", padding: "4px 0" }}>No entries yet. Add a note, question, or decision.</div>
+                <div style={{ fontSize: 12, color: "#b0a3d4", fontStyle: "italic", padding: "4px 0" }}>No entries yet. Track questions, decisions, and updates here.</div>
               )}
               {!notesLoading && notes.length > 0 && (
                 <div className="tn-feed">
                   {notes.map(note => {
-                    const isEditingNote  = editNoteId === note.id;
+                    const isEditingNote   = editNoteId === note.id;
                     const isResolvingNote = resolveNoteId === note.id;
-                    const resolvedByDec  = note.note_type === "question" ? notes.find(n => n.resolves_question_id === note.id) : null;
-                    const answersQ       = note.resolves_question_id ? notes.find(n => n.id === note.resolves_question_id) : null;
+                    const resolvedByDec   = note.note_type === "question" ? notes.find(n => n.resolves_question_id === note.id) : null;
+                    const answersQ        = note.resolves_question_id ? notes.find(n => n.id === note.resolves_question_id) : null;
                     return (
                       <div key={note.id} className={`tn-note${note.resolved ? " tn-resolved" : ""}`}>
-                        <div className="tn-note-top">
-                          <span className={`tn-badge tn-badge-${note.note_type}`}>{NOTE_LABELS[note.note_type]}</span>
-                          {isEditingNote ? (
-                            <div style={{ flex: 1 }}>
-                              <textarea className="st-inline-textarea" value={editNoteText} rows={3} autoFocus onChange={e => setEditNoteText(e.target.value)} />
-                              <div className="st-inline-actions">
-                                <button className="st-inline-save" onClick={saveEditNote}>Save</button>
-                                <button className="st-inline-cancel" onClick={() => setEditNoteId(null)}>Cancel</button>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className={`tn-note-text${note.resolved && note.note_type === "question" ? " tn-resolved-text" : ""}`}>{note.note_text}</div>
-                          )}
+                        {/* Note header: type badge + date */}
+                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
+                          <span className={`tn-badge tn-badge-${note.note_type}`}>{NOTE_LABELS[note.note_type] || note.note_type}</span>
+                          <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#b0a3d4" }}>{fmtFull(note.created_at)}</span>
                         </div>
+                        {/* Note text or edit form */}
+                        {isEditingNote ? (
+                          <div>
+                            <textarea className="st-inline-textarea" value={editNoteText} rows={3} autoFocus onChange={e => setEditNoteText(e.target.value)} />
+                            <div className="st-inline-actions">
+                              <button className="st-inline-save" onClick={saveEditNote}>Save</button>
+                              <button className="st-inline-cancel" onClick={() => setEditNoteId(null)}>Cancel</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className={`tn-note-text${note.resolved && note.note_type === "question" ? " tn-resolved-text" : ""}`} style={{ marginBottom: 4 }}>{note.note_text}</div>
+                        )}
+                        {/* Links */}
                         {answersQ && (
                           <div className="tn-answers-tag">↳ Answers: {answersQ.note_text.length > 70 ? answersQ.note_text.slice(0, 70) + "…" : answersQ.note_text}</div>
                         )}
                         {resolvedByDec && !isEditingNote && (
                           <div className="tn-answers-tag" style={{ background: "#ceebc3", color: "#1a4a0e" }}>✓ Decision recorded</div>
                         )}
-                        <div className="tn-note-meta">
-                          <span>{fmtTime(note.created_at)}</span>
-                          {note.updated_at !== note.created_at && <span>edited {fmtTime(note.updated_at)}</span>}
-                          {note.resolved && note.resolved_at && <span style={{ color: "#2d8a3e" }}>✓ resolved {fmtTime(note.resolved_at)}</span>}
-                        </div>
+                        {/* Edited / resolved stamps */}
+                        {!isEditingNote && (note.updated_at !== note.created_at || (note.resolved && note.resolved_at)) && (
+                          <div className="tn-note-meta" style={{ marginTop: 4 }}>
+                            {note.updated_at !== note.created_at && <span>edited {fmtFull(note.updated_at)}</span>}
+                            {note.resolved && note.resolved_at && <span style={{ color: "#2d8a3e" }}>✓ resolved {fmtFull(note.resolved_at)}</span>}
+                          </div>
+                        )}
+                        {/* Actions */}
                         {!isEditingNote && (
                           <div className="tn-note-actions">
                             {!note.resolved && <button className="tn-action-btn" onClick={() => startEditNote(note)}>Edit</button>}
@@ -2110,7 +2127,7 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
                         {isResolvingNote && (
                           <div className="tn-resolve-modal">
                             <div className="tn-resolve-modal-title">Resolve this question</div>
-                            <textarea className="st-inline-textarea" placeholder="Optional: enter the decision or answer — will be saved as a Decision entry…" value={resolveDecisionText} rows={2} autoFocus onChange={e => setResolveDecisionText(e.target.value)} />
+                            <textarea className="st-inline-textarea" placeholder="Optional: enter the decision or answer — saved as a Decision entry…" value={resolveDecisionText} rows={2} autoFocus onChange={e => setResolveDecisionText(e.target.value)} />
                             <div className="st-inline-actions">
                               <button className="st-inline-save" onClick={handleResolve}>Mark Resolved</button>
                               <button className="st-inline-cancel" onClick={() => setResolveNoteId(null)}>Cancel</button>
@@ -2140,7 +2157,7 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
                       </select>
                     </div>
                   )}
-                  <textarea className="st-inline-textarea" placeholder={`Enter ${NOTE_LABELS[newNoteType].toLowerCase()}…`} value={newNoteText} rows={3} autoFocus onChange={e => setNewNoteText(e.target.value)} />
+                  <textarea className="st-inline-textarea" placeholder={newNoteType === "question" ? "What needs to be answered?" : newNoteType === "decision" ? "What was decided?" : "What happened or changed?"} value={newNoteText} rows={3} autoFocus onChange={e => setNewNoteText(e.target.value)} />
                   <button className="tn-submit-btn" disabled={!newNoteText.trim() || addingSaving} onClick={handleAddNote}>
                     {addingSaving ? "Saving…" : "Add Entry"}
                   </button>
@@ -2148,19 +2165,6 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
               )}
             </>
           )}
-        </div>
-
-        {/* ── Status Actions ── */}
-        <div className="st-actions">
-          <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 10, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em", marginRight: 6 }}>Move to:</span>
-          {others.map(opt => (
-            <button key={opt.value} className="st-btn" disabled={moving}
-              style={{ background: opt.color, color: "#fff", border: "none", opacity: moving ? 0.6 : 1 }}
-              onClick={() => handleMove(opt.value)}>
-              {opt.label}
-            </button>
-          ))}
-          <button className="st-btn st-btn-convert" onClick={() => onConvert(thread.id, thread.title)}>→ Task</button>
         </div>
       </div>
     </div>
@@ -2246,30 +2250,37 @@ function Dashboard({ onLogout }) {
   const handleThreadUpdated = (id, patch) => {
     setThreads(prev => prev.map(t => t.id === id ? { ...t, ...patch, updated_at: new Date().toISOString() } : t));
   };
-  const handleExportThreadsCSV = async () => {
-    const allNotes = await Promise.all(threads.map(t => getThreadNotes(t.id).then(ns => ns.map(n => ({ ...n, _threadTitle: t.title, _threadStatus: t.status, _threadHorizon: t.horizon })))));
-    const noteRows = allNotes.flat();
-    const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const headers = ["Thread Title","Thread Status","Thread Horizon","Thread Context","Note Type","Note Text","Note Created","Note Updated","Resolved","Resolved At","Answers Question"];
-    const threadOnlyRows = threads.filter(t => !noteRows.some(n => n._threadTitle === t.title)).map(t =>
-      [t.title, t.status, t.horizon, t.description || "", "", "", "", "", "", "", ""].map(esc).join(",")
-    );
-    const noteDataRows = noteRows.map(n => {
-      return [
-        n._threadTitle, n._threadStatus, n._threadHorizon,
-        threads.find(t => t.title === n._threadTitle)?.description || "",
-        n.note_type, n.note_text,
-        n.created_at ? new Date(n.created_at).toLocaleDateString("en-US") : "",
-        n.updated_at ? new Date(n.updated_at).toLocaleDateString("en-US") : "",
-        n.resolved ? "Yes" : "No",
-        n.resolved_at ? new Date(n.resolved_at).toLocaleDateString("en-US") : "",
-        n.resolves_question_id ? (noteRows.find(q => q.id === n.resolves_question_id)?.note_text || n.resolves_question_id) : ""
-      ].map(esc).join(",");
-    });
-    const csv = [headers.map(esc).join(","), ...threadOnlyRows, ...noteDataRows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
+  const handleExportThreadsMD = async () => {
+    const allNotesByThread = await Promise.all(threads.map(t => getThreadNotes(t.id).then(ns => ({ threadId: t.id, notes: ns }))));
+    const noteMap = Object.fromEntries(allNotesByThread.map(x => [x.threadId, x.notes]));
+    const fmtD = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    const fmtDT = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    const TYPE_LABELS = { question: "Question", decision: "Decision", update: "Update", note: "Note" };
+    let md = `# Biggers Market — Ownership Strategy Threads\n*Exported ${fmtD(new Date().toISOString())}*\n\n`;
+    for (const t of threads) {
+      md += `---\n\n## ${t.title}\n`;
+      md += `**Status:** ${t.status.charAt(0).toUpperCase() + t.status.slice(1)}  ·  **Horizon:** ${t.horizon === "near_term" ? "Near-term" : "Long-term"}\n\n`;
+      if (t.description) md += `**Context:** ${t.description}\n\n`;
+      const notes = noteMap[t.id] || [];
+      if (notes.length > 0) {
+        md += `### Knowledge Log\n\n`;
+        for (const n of notes) {
+          const label = TYPE_LABELS[n.note_type] || n.note_type;
+          md += `**${label}** — ${fmtDT(n.created_at)}\n`;
+          md += `${n.note_text}\n`;
+          if (n.updated_at && n.updated_at !== n.created_at) md += `*Edited ${fmtDT(n.updated_at)}*\n`;
+          if (n.resolved && n.resolved_at) {
+            const ansQ = n.resolves_question_id ? notes.find(q => q.id === n.resolves_question_id) : null;
+            md += `*✓ Resolved ${fmtDT(n.resolved_at)}*${ansQ ? `\n*Answers: "${ansQ.note_text.slice(0, 80)}${ansQ.note_text.length > 80 ? "…" : ""}"*` : ""}\n`;
+          }
+          md += "\n";
+        }
+      }
+      if (t.last_advisor_note) md += `### Advisor Note\n${t.last_advisor_note}\n\n`;
+    }
+    const blob = new Blob([md], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = `biggers-strategy-threads-${new Date().toISOString().slice(0,10)}.csv`; a.click();
+    const a = document.createElement("a"); a.href = url; a.download = `biggers-strategy-${new Date().toISOString().slice(0,10)}.md`; a.click();
     URL.revokeObjectURL(url);
   };
   const handleDeleteThread = async (id) => {
@@ -2536,7 +2547,7 @@ function Dashboard({ onLogout }) {
               <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", marginTop: 3 }}>Strategic threads — feed the Wednesday ownership agenda. Keep under ~10 active.</div>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <button className="tn-csv-btn" onClick={handleExportThreadsCSV} title="Export all threads and notes as CSV">↓ Export CSV</button>
+              <button className="tn-csv-btn" onClick={handleExportThreadsMD} title="Export all threads and notes as a readable Markdown file">↓ Export</button>
               <button className="st-add-btn" onClick={() => { setAddThreadOpen(o => !o); setAddThreadErr(""); }}>{addThreadOpen ? "Cancel" : "+ Add Thread"}</button>
             </div>
           </div>
