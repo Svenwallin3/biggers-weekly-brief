@@ -1191,28 +1191,36 @@ function Login({ onLogin }) {
 // ── MANAGER FORM ──────────────────────────────────────────────────────────────
 const DRAFT_KEY = (id) => `biggers_draft_${id}_${WEEK_KEY()}`;
 
-function ManagerForm({ id, onLogout }) {
+function ManagerForm({ id, onLogout, previewMode = false }) {
   const mgr = MANAGERS[id];
   const qs = QUESTIONS()[id];
   const steps = ["Benchmark", "Performance", "Leadership", "Confidence"];
-  const [phase, setPhase] = useState("openitems");
+  const [phase, setPhase] = useState(previewMode ? "brief" : "openitems");
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState(() => {
+    if (previewMode) return {};
     try { const saved = localStorage.getItem(DRAFT_KEY(id)); return saved ? JSON.parse(saved) : {}; } catch { return {}; }
   });
   const [conf, setConf] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!previewMode);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [currentWeekSub, setCurrentWeekSub] = useState(null);
   const [prevSubData, setPrevSubData] = useState(null);
   const showMonthly = !!qs.monthly && isFirstMonday();
-  const briefAllowed = isBriefDay();
+  const briefAllowed = previewMode ? true : isBriefDay();
 
   useEffect(() => {
+    if (previewMode) {
+      // only fetch prior week sub for cohort delta preview
+      if (qs.cohorts && qs.cohorts.length > 0) {
+        const pwKey = priorWeekOf(WEEK_KEY());
+        if (pwKey) getSub(id, pwKey).then(d => { if (d) setPrevSubData(d); });
+      }
+      return;
+    }
     (async () => {
       const ex = await getSub(id, WEEK_KEY());
       if (ex) { setAlreadySubmitted(true); setCurrentWeekSub(ex); }
-      // fetch prior week sub for cohort deltas
       if (qs.cohorts && qs.cohorts.length > 0) {
         const pwKey = priorWeekOf(WEEK_KEY());
         if (pwKey) {
@@ -1227,12 +1235,13 @@ function ManagerForm({ id, onLogout }) {
   const set = (k, v) => {
     setAnswers(p => {
       const next = { ...p, [k]: v };
-      try { localStorage.setItem(DRAFT_KEY(id), JSON.stringify(next)); } catch {}
+      if (!previewMode) { try { localStorage.setItem(DRAFT_KEY(id), JSON.stringify(next)); } catch {} }
       return next;
     });
   };
 
   const submit = async () => {
+    if (previewMode) return;
     await saveSub(id, { ...answers, confidence: conf });
     try { localStorage.removeItem(DRAFT_KEY(id)); } catch {}
     setPhase("done");
@@ -1321,9 +1330,15 @@ function ManagerForm({ id, onLogout }) {
         </div>
       </div>
 
-      <div style={{ background: "var(--gold-light)", border: "1px solid var(--gold)", borderRadius: 4, padding: "8px 12px", marginBottom: 16, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--gold)" }}>
-        Draft auto-saved — your answers are preserved if you close this tab.
-      </div>
+      {previewMode ? (
+        <div style={{ background: "#f0f4ff", border: "1px solid #7aabe0", borderRadius: 4, padding: "8px 12px", marginBottom: 16, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--blue)", display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontWeight: 700 }}>CEO PREVIEW MODE</span> — This is exactly what {mgr.label.split(" ")[0]} sees. Nothing you enter here will be saved.
+        </div>
+      ) : (
+        <div style={{ background: "var(--gold-light)", border: "1px solid var(--gold)", borderRadius: 4, padding: "8px 12px", marginBottom: 16, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--gold)" }}>
+          Draft auto-saved — your answers are preserved if you close this tab.
+        </div>
+      )}
 
       <div className="step-bar">
         {steps.map((s, i) => (
@@ -1427,7 +1442,7 @@ function ManagerForm({ id, onLogout }) {
           <div className="submit-area">
             <div className="btn-row">
               <button className="btn btn-ghost" onClick={() => setStep(2)}>← Back</button>
-              <button className="btn" onClick={submit}>Submit Brief ✓</button>
+              <button className="btn" onClick={submit} disabled={previewMode} style={previewMode ? { opacity: .4, cursor: "not-allowed" } : {}}>{previewMode ? "Preview Mode — Submit Disabled" : "Submit Brief ✓"}</button>
             </div>
           </div>
         </div>
@@ -2468,6 +2483,7 @@ function Dashboard({ onLogout }) {
   const [viewSub, setViewSub] = useState(null);
   const [manageDelTarget, setManageDelTarget] = useState(null);
   const [manageDeleting, setManageDeleting] = useState(false);
+  const [previewMgr, setPreviewMgr] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [dismissConfirm, setDismissConfirm] = useState(null);
@@ -2958,6 +2974,10 @@ function Dashboard({ onLogout }) {
                     <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{MANAGERS[id].role}</div>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <button
+                      onClick={e => { e.stopPropagation(); setPreviewMgr(id); }}
+                      style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, padding: "4px 10px", border: "1px solid var(--blue)", borderRadius: 3, background: "#f0f4ff", color: "var(--blue)", cursor: "pointer", fontWeight: 600, letterSpacing: ".04em", textTransform: "uppercase" }}
+                    >Preview Form</button>
                     <span className="mgr-collapse-count">{msubs.length} submission{msubs.length !== 1 ? "s" : ""}</span>
                     <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{isOpen ? "▲" : "▼"}</span>
                   </div>
@@ -2981,6 +3001,20 @@ function Dashboard({ onLogout }) {
       )}
 
       {viewSub && <SubModal sub={viewSub} mgrLabel={MANAGERS[viewSub.manager_id]?.label || ""} onClose={() => setViewSub(null)} />}
+
+      {previewMgr && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", zIndex: 200, display: "flex", flexDirection: "column" }}>
+          <div style={{ background: "var(--blue)", padding: "10px 20px", display: "flex", alignItems: "center", justifyContent: "space-between", flexShrink: 0 }}>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "#fff", fontWeight: 700, textTransform: "uppercase", letterSpacing: ".08em" }}>
+              CEO Preview — {MANAGERS[previewMgr].label}'s Form
+            </div>
+            <button onClick={() => setPreviewMgr(null)} style={{ background: "rgba(255,255,255,.15)", border: "1px solid rgba(255,255,255,.3)", borderRadius: 4, color: "#fff", fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, padding: "5px 14px", cursor: "pointer", fontWeight: 600 }}>✕ Close Preview</button>
+          </div>
+          <div style={{ flex: 1, overflowY: "auto", background: "var(--surface)" }}>
+            <ManagerForm key={previewMgr} id={previewMgr} onLogout={() => setPreviewMgr(null)} previewMode />
+          </div>
+        </div>
+      )}
 
       {manageDelTarget && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.4)", zIndex: 100, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
