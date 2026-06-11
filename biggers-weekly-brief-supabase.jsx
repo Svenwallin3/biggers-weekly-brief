@@ -29,6 +29,8 @@ const isFirstMonday = () => { const d = new Date(); return d.getDay() === 1 && d
 const isBriefDay = () => { const d = new Date().getDay(); return d === 0 || d === 1; };
 const daysUntil = (dueDateStr) => { if (!dueDateStr) return null; const due = new Date(dueDateStr + "T00:00:00"); const today = new Date(); today.setHours(0, 0, 0, 0); return Math.ceil((due - today) / 86400000); };
 const THIRTY_DAYS_AGO = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
+const mondayOfWeekKey = (weekKey) => { const [ys, ws] = weekKey.split("-W"); const year = parseInt(ys), wk = parseInt(ws); const jan1 = new Date(year, 0, 1); const approx = (wk - 1) * 7 - jan1.getDay(); for (let o = -7; o <= 7; o++) { const c = new Date(year, 0, 1 + approx + o); if (c.getDay() === 1 && weekKeyFromMonday(c) === weekKey) return c; } return null; };
+const priorWeekOf = (weekKey) => { const mon = mondayOfWeekKey(weekKey); if (!mon) return null; const pm = new Date(mon); pm.setDate(mon.getDate() - 7); return weekKeyFromMonday(pm); };
 
 const CEO_PIN = "9999";
 const MANAGERS = {
@@ -128,13 +130,13 @@ async function deleteStrategicThread(id) {
 async function getThreadNotes(threadId) {
   try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
-async function addThreadNote(threadId, noteText, noteType, resolvesQuestionId) {
-  try { const { data, error } = await supabase.from("thread_notes").insert({ thread_id: threadId, note_text: noteText, note_type: noteType || "note", resolves_question_id: resolvesQuestionId || null }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
+async function addThreadNote(threadId, noteText, noteType, parentId) {
+  try { const { data, error } = await supabase.from("thread_notes").insert({ thread_id: threadId, note_text: noteText, note_type: noteType || "note", parent_id: parentId || null }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
 async function updateThreadNote(id, updates) {
   try { await supabase.from("thread_notes").update({ ...updates, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
-async function resolveThreadNote(id, resolvesQuestionId) {
-  try { await supabase.from("thread_notes").update({ resolved: true, resolved_at: new Date().toISOString(), resolves_question_id: resolvesQuestionId || null, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+async function resolveThreadNote(id, resolvedAnswer) {
+  try { await supabase.from("thread_notes").update({ resolved: true, resolved_at: new Date().toISOString(), resolved_answer: resolvedAnswer || null, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
 async function deleteThreadNote(id) {
   try {
@@ -357,15 +359,14 @@ const QUESTIONS = () => ({
       { id: "priorities", label: "Top 3 priorities this week. Specific, owned by someone, with a clear completion point.", type: "textarea", good: "1. Kate: Email 1 copy to Ashley by Monday 3pm for review. Final approved by Tuesday noon.\n2. Kate: Check inventory availability with Tamara Wednesday noon before orders close.\n3. Kate: Write and insert farmer cards into all boxes by Thursday pack time.", bad: "1. Get orders out. 2. Send emails. 3. Check inventory." },
     ],
     leadership: LEADERSHIP.filter(q => q.id !== "team_ready"),
-    monthly: [
-      { id: "cohort_loyalists", label: "Loyalists — 2+ orders in last 30 days", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is in the last 30 days. Count results. e.g. 18" },
-      { id: "cohort_active", label: "Active — 2+ orders in last 90 days, most recent within 30 days, fewer than 2 in last 30 days", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is in the last 30 days AND 'Number of orders' in last 30 days is less than 2. Count results. e.g. 24" },
-      { id: "cohort_warming", label: "Warming — 2+ orders in last 90 days, most recent 31–60 days ago", type: "number", placeholder: "Shopify → Customers → filter 'Number of orders' is greater than or equal to 2 AND 'Last order date' is between 31 and 60 days ago. Count results. e.g. 11" },
-      { id: "cohort_lapsed", label: "Lapsed — last order 61–120 days ago", type: "number", placeholder: "Shopify → Customers → filter 'Last order date' is between 61 and 120 days ago. Count results. e.g. 9" },
-      { id: "cohort_f2s_rate", label: "First-to-Second Rate — % of first-time buyers from 30–60 days ago who placed a second order", type: "number", placeholder: "Shopify → Customers → filter 'First order date' is between 30 and 60 days ago. Count total (A). Then filter same group AND 'Number of orders' is greater than or equal to 2. Count that subset (B). Divide B by A and multiply by 100. e.g. 38" },
-      { id: "cohort_action", label: "What action are you taking this month on each customer bucket?", type: "textarea", good: "Loyalists: No action needed, they are healthy. Active: Seasonal product email tied to something they have ordered before. Warming: Personal reach-out referencing their last order and what is in season now. Lapsed: One targeted email with a specific product hook. No response in two weeks, move to general newsletter. F2S: Review which first-time buyers have not returned and add them to the warming outreach list.", bad: "Will send emails to people who have not ordered in a while." },
-      { id: "cohort_reengagement", label: "Re-engagement email this month: who is in the segment and what is the specific message?", type: "textarea", hint: "Target: customers who have not ordered in 60–150 days but placed at least 2 orders total. Pull from Shopify → Customers. Describe the exact segment size, the subject line hook, and when it sends or sent.", good: "22 customers in Warming and Lapsed combined. Sent Wednesday at 10am. Subject: 'Your strawberries are back.' Body references what they bought last time and names the specific product back in stock. 4 orders came in within 48 hours.", bad: "Sent an email to people who haven't ordered in a while." },
-      { id: "list_growth", label: "Net email list change this month (new subscribers minus unsubscribes)", type: "number", placeholder: "Shopify Email → Subscribers. Compare this month's total to last month's total. e.g. +14" },
+    cohorts: [
+      { id: "coh_new_awaiting",   label: "New — Awaiting 2nd Order",  type: "number", goodDir: "neutral", definition: "First and only order ever, placed within the last 30 days. Highest-leverage cohort — conversion to a 2nd order is the biggest known funnel leak.", query: "number_of_orders = 1 AND last_order_date >= -30d", placeholder: "e.g. 8" },
+      { id: "coh_active_core",    label: "Active / Core",             type: "number", goodDir: "up",      definition: "2 or more orders in the last 30 days. Twice-monthly or better. Top tier — no automated email needed.", query: "orders_placed(count_at_least: 2, since: -30d) = true", placeholder: "e.g. 12" },
+      { id: "coh_regular",        label: "Regular",                   type: "number", goodDir: "up",      definition: "1 order in the last 30 days AND 2+ orders in the last 90 days (not Active/Core). Roughly monthly — healthy baseline. No automated email needed.", query: "orders_placed(count_at_least: 1, since: -30d) = true AND orders_placed(count_at_least: 2, since: -90d) = true AND orders_placed(count_at_least: 2, since: -30d) != true", placeholder: "e.g. 18" },
+      { id: "coh_one_done_stale", label: "One-and-Done, Stale",      type: "number", goodDir: "down",    definition: "Only 1 order ever, placed 31–120 days ago. Never reordered. Needs a feedback-seeking message, not a habit reminder — there was no habit to break.", query: "number_of_orders = 1 AND last_order_date <= -31d AND last_order_date >= -120d", placeholder: "e.g. 14" },
+      { id: "coh_at_risk",        label: "At Risk",                   type: "number", goodDir: "down",    definition: "Last order 31–50 days ago AND 2+ orders in the last 120 days. Established habit just missed its window. Highest recovery odds — needs a simple check-in now.", query: "last_order_date <= -31d AND last_order_date >= -50d AND orders_placed(count_at_least: 2, since: -120d) = true", placeholder: "e.g. 6" },
+      { id: "coh_lapsed",         label: "Lapsed",                    type: "number", goodDir: "down",    definition: "Last order 51–75 days ago AND 2+ orders in the last 150 days. Habit broken. At Risk check-in didn't land or came too late. Needs a stronger reason to return.", query: "last_order_date <= -51d AND last_order_date >= -75d AND orders_placed(count_at_least: 2, since: -150d) = true", placeholder: "e.g. 4" },
+      { id: "coh_dormant",        label: "Dormant",                   type: "number", goodDir: "down",    definition: "Last order 76+ days ago. Catches everyone else including one-and-done customers whose order was 120+ days ago. Effectively inactive — seasonal or quarterly reactivation only.", query: "last_order_date <= -76d", placeholder: "e.g. 9" },
     ],
   },
 
@@ -875,6 +876,64 @@ function sortItems(items) {
   });
 }
 
+// ── COHORT FIELD (Kate weekly delivery cohort entry) ─────────────────────────
+function CohortField({ q, value, onChange, prevValue }) {
+  const [showQuery, setShowQuery] = useState(false);
+  const cur  = (value    != null && value    !== "") ? Number(String(value).replace(/[^0-9.-]/g, ""))    : null;
+  const prev = (prevValue != null && prevValue !== "") ? Number(String(prevValue).replace(/[^0-9.-]/g, "")) : null;
+  const delta = (cur !== null && !isNaN(cur) && prev !== null && !isNaN(prev)) ? cur - prev : null;
+  const gd = q.goodDir || "neutral";
+  let dColor = "var(--ink4)", dLabel = "";
+  if (delta !== null) {
+    dLabel = delta === 0 ? "→ same" : delta > 0 ? `+${delta}` : String(delta);
+    if (delta !== 0) {
+      if (gd === "up")   dColor = delta > 0 ? "var(--green)" : "var(--warn)";
+      if (gd === "down") dColor = delta < 0 ? "var(--green)" : "var(--warn)";
+      if (gd === "neutral") dColor = "var(--ink3)";
+    }
+  }
+  return (
+    <div style={{ background: "#fff", border: "1px solid var(--border)", borderRadius: 6, padding: "14px 16px", marginBottom: 10 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10, marginBottom: 6 }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink2)", marginBottom: 4 }}>{q.label}</div>
+          <div style={{ fontSize: 12, color: "var(--ink4)", lineHeight: 1.55 }}>{q.definition}</div>
+        </div>
+        {delta !== null && (
+          <div style={{ flexShrink: 0, textAlign: "right" }}>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 15, fontWeight: 700, color: dColor }}>{dLabel}</div>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".05em" }}>vs last wk</div>
+          </div>
+        )}
+      </div>
+      <button onClick={() => setShowQuery(v => !v)} style={{ background: "none", border: "none", cursor: "pointer", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em", padding: "2px 0 6px", display: "flex", alignItems: "center", gap: 4 }}>
+        {showQuery ? "▲ hide shopify query" : "▼ show shopify query"}
+      </button>
+      {showQuery && (
+        <div style={{ background: "var(--surface)", border: "1px solid var(--border)", borderLeft: "3px solid var(--border-strong)", borderRadius: 3, padding: "7px 10px", marginBottom: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink3)", lineHeight: 1.7, wordBreak: "break-word" }}>
+          {q.query}
+        </div>
+      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <input
+          type="text" inputMode="numeric"
+          value={value ?? ""}
+          onChange={e => onChange(q.id, e.target.value)}
+          placeholder={q.placeholder || "—"}
+          style={{ flex: 1, padding: "10px 13px", border: "2px solid var(--border)", background: "#fff", color: "var(--ink)", fontFamily: "'IBM Plex Mono', monospace", fontSize: 22, fontWeight: 500, borderRadius: 4, outline: "none", transition: "border-color .15s" }}
+          onFocus={e => e.target.style.borderColor = "var(--accent)"}
+          onBlur={e => e.target.style.borderColor = "var(--border)"}
+        />
+        {prev !== null && !isNaN(prev) && (
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", whiteSpace: "nowrap", lineHeight: 1.4 }}>
+            Last wk<br /><strong style={{ fontSize: 14, color: "var(--ink3)" }}>{prev}</strong>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── OPEN ITEMS LIST (manager view) ────────────────────────────────────────────
 function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, onDone }) {
   const [items, setItems] = useState([]);
@@ -1145,6 +1204,7 @@ function ManagerForm({ id, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [alreadySubmitted, setAlreadySubmitted] = useState(false);
   const [currentWeekSub, setCurrentWeekSub] = useState(null);
+  const [prevSubData, setPrevSubData] = useState(null);
   const showMonthly = !!qs.monthly && isFirstMonday();
   const briefAllowed = isBriefDay();
 
@@ -1152,6 +1212,14 @@ function ManagerForm({ id, onLogout }) {
     (async () => {
       const ex = await getSub(id, WEEK_KEY());
       if (ex) { setAlreadySubmitted(true); setCurrentWeekSub(ex); }
+      // fetch prior week sub for cohort deltas
+      if (qs.cohorts && qs.cohorts.length > 0) {
+        const pwKey = priorWeekOf(WEEK_KEY());
+        if (pwKey) {
+          const pwSub = await getSub(id, pwKey);
+          if (pwSub) setPrevSubData(pwSub);
+        }
+      }
       setLoading(false);
     })();
   }, [id]);
@@ -1187,16 +1255,58 @@ function ManagerForm({ id, onLogout }) {
     );
   }
 
-  if (phase === "done") return (
-    <div className="screen screen-center"><div className="wrap">
-      <div className="done-card">
-        <div className="done-icon">✓</div>
-        <div className="done-h">Brief Submitted</div>
-        <div className="done-p">Your brief for {WEEK_LABEL()} is recorded.<br />Check your Google Calendar for next Monday's reminder.</div>
-        <button className="btn btn-ghost btn-sm" onClick={onLogout}>Done</button>
-      </div>
-    </div></div>
-  );
+  if (phase === "done") {
+    const hasCohorts = qs.cohorts && qs.cohorts.length > 0 && qs.cohorts.some(q => answers[q.id] != null && answers[q.id] !== "");
+    return (
+      <div className="screen screen-center"><div className="wrap">
+        <div className="done-card">
+          <div className="done-icon">✓</div>
+          <div className="done-h">Brief Submitted</div>
+          <div className="done-p">Your brief for {WEEK_LABEL()} is recorded.<br />Check your Google Calendar for next Monday's reminder.</div>
+          {hasCohorts && (
+            <div style={{ marginTop: 24, width: "100%" }}>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink3)", marginBottom: 10 }}>Cohort Snapshot — This Week</div>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                <thead>
+                  <tr style={{ borderBottom: "2px solid var(--border)" }}>
+                    <th style={{ textAlign: "left", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>Cohort</th>
+                    <th style={{ textAlign: "right", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>This Wk</th>
+                    <th style={{ textAlign: "right", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>Last Wk</th>
+                    <th style={{ textAlign: "right", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>Δ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {qs.cohorts.map(q => {
+                    const cur  = answers[q.id] != null && answers[q.id] !== "" ? Number(String(answers[q.id]).replace(/[^0-9.-]/g, "")) : null;
+                    const prev = prevSubData && prevSubData[q.id] != null && prevSubData[q.id] !== "" ? Number(String(prevSubData[q.id]).replace(/[^0-9.-]/g, "")) : null;
+                    const delta = (cur !== null && !isNaN(cur) && prev !== null && !isNaN(prev)) ? cur - prev : null;
+                    const gd = q.goodDir || "neutral";
+                    let dColor = "var(--ink4)";
+                    if (delta !== null && delta !== 0) {
+                      if (gd === "up")   dColor = delta > 0 ? "var(--green)" : "var(--warn)";
+                      if (gd === "down") dColor = delta < 0 ? "var(--green)" : "var(--warn)";
+                      if (gd === "neutral") dColor = "var(--ink3)";
+                    }
+                    return (
+                      <tr key={q.id} style={{ borderBottom: "1px solid var(--border)" }}>
+                        <td style={{ padding: "6px 8px", color: "var(--ink2)", fontWeight: 500 }}>{q.label}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "var(--ink)" }}>{cur !== null && !isNaN(cur) ? cur : "—"}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", color: "var(--ink4)" }}>{prev !== null && !isNaN(prev) ? prev : "—"}</td>
+                        <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: dColor }}>
+                          {delta !== null ? (delta === 0 ? "—" : delta > 0 ? `+${delta}` : String(delta)) : "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button className="btn btn-ghost btn-sm" style={{ marginTop: 20 }} onClick={onLogout}>Done</button>
+        </div>
+      </div></div>
+    );
+  }
 
   return (
     <div className="screen"><div className="wrap">
@@ -1247,6 +1357,26 @@ function ManagerForm({ id, onLogout }) {
             <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">Same Week Last Year — Benchmark Numbers</div><div className="sec-desc">These give you and the CEO a clear target for the week ahead.</div></div></div>
             {qs.kpis.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
           </div>
+          {qs.cohorts && qs.cohorts.length > 0 && (
+            <div className="sec">
+              <div className="sec-head">
+                <div className="sec-num" style={{ background: "var(--blue)" }}>⊕</div>
+                <div>
+                  <div className="sec-title">Customer Cohorts — This Week</div>
+                  <div className="sec-desc">Pull each number from Shopify after your Sunday/Monday check. The delta vs last week auto-populates from the prior brief.</div>
+                </div>
+              </div>
+              {qs.cohorts.map(q => (
+                <CohortField
+                  key={q.id}
+                  q={q}
+                  value={answers[q.id] ?? ""}
+                  onChange={set}
+                  prevValue={prevSubData ? (prevSubData[q.id] ?? null) : null}
+                />
+              ))}
+            </div>
+          )}
           <button className="btn" onClick={() => setStep(1)}>Next: Performance & Plan →</button>
         </div>
       )}
@@ -1496,7 +1626,17 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
 function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote }) {
   const m = MANAGERS[id]; const s = sub;
   const [expanded, setExpanded] = useState(false);
+  const [prevSub, setPrevSub] = useState(null);
+  const [prevSubFetched, setPrevSubFetched] = useState(false);
   const qs = QUESTIONS()[id];
+
+  useEffect(() => {
+    if (!expanded || prevSubFetched) return;
+    if (!qs?.cohorts || qs.cohorts.length === 0) { setPrevSubFetched(true); return; }
+    const pwKey = priorWeekOf(selectedWeek);
+    if (!pwKey) { setPrevSubFetched(true); return; }
+    getSub(id, pwKey).then(d => { if (d) setPrevSub(d); setPrevSubFetched(true); });
+  }, [expanded, selectedWeek]);
   const kpiIds = new Set((qs?.kpis || []).map(q => q.id));
   const allQs = qs ? [ONGOING_ISSUES_Q, ...(qs.narrative || []), ...(qs.leadership || []), ...(qs.monthly || [])] : [];
   function Pips({ val }) {
@@ -1582,6 +1722,68 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   {s.list_growth != null && s.list_growth !== "" && <div style={{ marginTop: 10 }}><div className="r-lbl">Email List Growth (Month)</div><div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 14, fontWeight: 500, color: Number(s.list_growth) >= 0 ? "var(--green)" : "var(--warn)" }}>{Number(s.list_growth) > 0 ? `+${s.list_growth}` : s.list_growth} subscribers</div></div>}
                 </div>
               )}
+              {qs?.cohorts && qs.cohorts.some(q => s[q.id] != null && s[q.id] !== "") && (() => {
+                const cohDefs = qs.cohorts;
+                // summary counts
+                const healthy = cohDefs.filter(q => ["up","neutral"].includes(q.goodDir)).reduce((a, q) => {
+                  const cur = s[q.id] != null && s[q.id] !== "" ? Number(String(s[q.id]).replace(/[^0-9.-]/g,"")) : null;
+                  return a + (cur !== null && !isNaN(cur) ? cur : 0);
+                }, 0);
+                const atRisk = cohDefs.filter(q => q.goodDir === "down").reduce((a, q) => {
+                  const cur = s[q.id] != null && s[q.id] !== "" ? Number(String(s[q.id]).replace(/[^0-9.-]/g,"")) : null;
+                  return a + (cur !== null && !isNaN(cur) ? cur : 0);
+                }, 0);
+                const total = healthy + atRisk;
+                return (
+                  <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+                      <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 0 }}>Weekly Customer Cohorts</div>
+                      <div style={{ display: "flex", gap: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10 }}>
+                        <span style={{ background: "var(--green)", color: "#fff", borderRadius: 3, padding: "2px 7px" }}>Active {healthy}</span>
+                        <span style={{ background: "var(--warn)", color: "#fff", borderRadius: 3, padding: "2px 7px" }}>Needs Attn {atRisk}</span>
+                        <span style={{ background: "var(--ink4)", color: "#fff", borderRadius: 3, padding: "2px 7px" }}>Total {total}</span>
+                      </div>
+                    </div>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+                      <thead>
+                        <tr style={{ borderBottom: "2px solid #c8dff5" }}>
+                          <th style={{ textAlign: "left", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>Cohort</th>
+                          <th style={{ textAlign: "right", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>This Wk</th>
+                          <th style={{ textAlign: "right", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>Last Wk</th>
+                          <th style={{ textAlign: "right", padding: "4px 8px", fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase", letterSpacing: ".06em" }}>Δ</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {cohDefs.map(q => {
+                          const cur  = s[q.id] != null && s[q.id] !== "" ? Number(String(s[q.id]).replace(/[^0-9.-]/g,"")) : null;
+                          const prev = prevSub && prevSub[q.id] != null && prevSub[q.id] !== "" ? Number(String(prevSub[q.id]).replace(/[^0-9.-]/g,"")) : null;
+                          const delta = (cur !== null && !isNaN(cur) && prev !== null && !isNaN(prev)) ? cur - prev : null;
+                          const gd = q.goodDir || "neutral";
+                          let dColor = "var(--ink4)";
+                          if (delta !== null && delta !== 0) {
+                            if (gd === "up")   dColor = delta > 0 ? "var(--green)" : "var(--warn)";
+                            if (gd === "down") dColor = delta < 0 ? "var(--green)" : "var(--warn)";
+                            if (gd === "neutral") dColor = "var(--ink3)";
+                          }
+                          if (cur === null || isNaN(cur)) return null;
+                          return (
+                            <tr key={q.id} style={{ borderBottom: "1px solid #e0edf8" }}>
+                              <td style={{ padding: "6px 8px", color: "var(--ink2)", fontWeight: 500 }}>{q.label}</td>
+                              <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "var(--ink)" }}>{cur}</td>
+                              <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", color: "var(--ink4)" }}>{prev !== null && !isNaN(prev) ? prev : "—"}</td>
+                              <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: dColor }}>
+                                {delta !== null ? (delta === 0 ? "—" : delta > 0 ? `+${delta}` : String(delta)) : "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {!prevSubFetched && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 8 }}>Loading prior week data…</div>}
+                    {prevSubFetched && !prevSub && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 8 }}>No prior week brief — deltas unavailable.</div>}
+                  </div>
+                );
+              })()}
               {allQs.filter(q => s[q.id] && !["cohort_loyalists","cohort_active","cohort_warming","cohort_lapsed","cohort_f2s_rate","cohort_action","cohort_reengagement","list_growth"].includes(q.id)).map(q => (
                 <div key={q.id} className="r-block">
                   <div className="r-q">{q.label}</div>
@@ -1852,39 +2054,50 @@ const THREAD_STATUS_OPTIONS = [
 ];
 
 function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated }) {
+  // ── Thread-level state ─────────────────────────────────────────────────────────
   const [moving, setMoving]             = useState(false);
   const [advisorOpen, setAdvisorOpen]   = useState(false);
-  // Inline field editing (title and description only)
-  const [editField, setEditField]       = useState(null);
+  const [editField, setEditField]       = useState(null); // 'title' | 'description'
   const [editVal, setEditVal]           = useState("");
   const [saving, setSaving]             = useState(false);
-  // Knowledge log
+
+  // ── Knowledge log load state ───────────────────────────────────────────────────
   const [notesOpen, setNotesOpen]       = useState(false);
   const [notes, setNotes]               = useState([]);
   const [notesLoaded, setNotesLoaded]   = useState(false);
   const [notesLoading, setNotesLoading] = useState(false);
-  // Add entry form
-  const [addingNote, setAddingNote]         = useState(false);
-  const [newNoteText, setNewNoteText]       = useState("");
-  const [newNoteType, setNewNoteType]       = useState("update");
-  const [newNoteResolvesId, setNewNoteResolvesId] = useState("");
-  const [addingSaving, setAddingSaving]     = useState(false);
-  // Edit a note
-  const [editNoteId, setEditNoteId]         = useState(null);
-  const [editNoteText, setEditNoteText]     = useState("");
-  // Resolve a question
-  const [resolveNoteId, setResolveNoteId]             = useState(null);
-  const [resolveDecisionText, setResolveDecisionText] = useState("");
+
+  // ── Add new top-level topic ────────────────────────────────────────────────────
+  const [addingType, setAddingType]     = useState(null); // 'question'|'decision'|'note'|null
+  const [addText, setAddText]           = useState("");
+  const [addSaving, setAddSaving]       = useState(false);
+
+  // ── Edit any entry (topic or reply) ───────────────────────────────────────────
+  const [editId, setEditId]             = useState(null);
+  const [editText, setEditText]         = useState("");
+
+  // ── Answer a question inline ───────────────────────────────────────────────────
+  const [answerNoteId, setAnswerNoteId] = useState(null);
+  const [answerText, setAnswerText]     = useState("");
+  const [answerSaving, setAnswerSaving] = useState(false);
+
+  // ── Reply to a topic ──────────────────────────────────────────────────────────
+  const [replyToId, setReplyToId]       = useState(null);
+  const [replyText, setReplyText]       = useState("");
+  const [replySaving, setReplySaving]   = useState(false);
 
   const current = THREAD_STATUS_OPTIONS.find(o => o.value === thread.status);
   const others  = THREAD_STATUS_OPTIONS.filter(o => o.value !== thread.status);
 
-  // 3 types only — Update covers general notes
-  const NOTE_TYPES  = ["question", "decision", "update"];
-  const NOTE_LABELS = { question: "Question", decision: "Decision", update: "Update" };
-
   const fmtDate = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const fmtFull = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+
+  // Separate flat list into topics (no parent) and a map of replies by parent id
+  const topics = notes.filter(n => !n.parent_id);
+  const repliesByTopic = notes.reduce((acc, n) => {
+    if (n.parent_id) { (acc[n.parent_id] = acc[n.parent_id] || []).push(n); }
+    return acc;
+  }, {});
 
   const handleMove = async (newStatus) => {
     setMoving(true);
@@ -1907,7 +2120,7 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
     if (opening && !notesLoaded) await loadNotes();
   };
 
-  // ── Inline field edit ─────────────────────────────────────────────────────────
+  // ── Inline thread field edit (title, description) ─────────────────────────────
   const startEdit = (field, val) => { setEditField(field); setEditVal(val || ""); };
   const cancelEdit = () => { setEditField(null); setEditVal(""); };
   const saveEdit = async () => {
@@ -1921,57 +2134,63 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
     setEditVal("");
   };
 
-  // ── Add entry ─────────────────────────────────────────────────────────────────
-  const handleAddNote = async () => {
-    if (!newNoteText.trim()) return;
-    setAddingSaving(true);
-    const resolvesId = newNoteType === "decision" && newNoteResolvesId ? newNoteResolvesId : null;
-    const result = await addThreadNote(thread.id, newNoteText.trim(), newNoteType, resolvesId);
-    if (result) {
-      if (resolvesId) {
-        await resolveThreadNote(resolvesId, result.id);
-        setNotes(prev => prev.map(n => n.id === resolvesId ? { ...n, resolved: true, resolved_at: new Date().toISOString() } : n));
-      }
-      setNotes(prev => [...prev, result]);
-    }
-    setNewNoteText(""); setNewNoteType("update"); setNewNoteResolvesId("");
-    setAddingNote(false); setAddingSaving(false);
+  // ── Add top-level topic ───────────────────────────────────────────────────────
+  const handleAddEntry = async () => {
+    if (!addText.trim()) return;
+    setAddSaving(true);
+    const result = await addThreadNote(thread.id, addText.trim(), addingType, null);
+    if (result) setNotes(prev => [...prev, result]);
+    setAddText(""); setAddingType(null); setAddSaving(false);
   };
 
-  // ── Edit entry ────────────────────────────────────────────────────────────────
-  const startEditNote = (note) => { setEditNoteId(note.id); setEditNoteText(note.note_text); setResolveNoteId(null); };
-  const saveEditNote = async () => {
-    if (!editNoteText.trim()) return;
-    await updateThreadNote(editNoteId, { note_text: editNoteText.trim() });
-    setNotes(prev => prev.map(n => n.id === editNoteId ? { ...n, note_text: editNoteText.trim(), updated_at: new Date().toISOString() } : n));
-    setEditNoteId(null); setEditNoteText("");
+  // ── Edit any entry ────────────────────────────────────────────────────────────
+  const startEditEntry = (note) => {
+    setEditId(note.id); setEditText(note.note_text);
+    setAnswerNoteId(null); setReplyToId(null);
+  };
+  const saveEditEntry = async () => {
+    if (!editText.trim()) return;
+    await updateThreadNote(editId, { note_text: editText.trim() });
+    setNotes(prev => prev.map(n => n.id === editId ? { ...n, note_text: editText.trim(), updated_at: new Date().toISOString() } : n));
+    setEditId(null); setEditText("");
   };
 
-  // ── Resolve question ──────────────────────────────────────────────────────────
-  const startResolve = (noteId) => { setResolveNoteId(noteId); setResolveDecisionText(""); setEditNoteId(null); };
-  const handleResolve = async () => {
-    let decNoteId = null;
-    if (resolveDecisionText.trim()) {
-      const dec = await addThreadNote(thread.id, resolveDecisionText.trim(), "decision", resolveNoteId);
-      if (dec) { decNoteId = dec.id; setNotes(prev => [...prev, dec]); }
-    }
-    await resolveThreadNote(resolveNoteId, decNoteId);
-    setNotes(prev => prev.map(n => n.id === resolveNoteId ? { ...n, resolved: true, resolved_at: new Date().toISOString() } : n));
-    setResolveNoteId(null); setResolveDecisionText("");
-  };
-
-  // ── Delete entry ──────────────────────────────────────────────────────────────
-  const handleDeleteNote = async (id) => {
+  // ── Delete (CASCADE removes replies automatically via DB) ──────────────────────
+  const handleDelete = async (id) => {
     const { error } = await deleteThreadNote(id);
     if (!error) {
-      setNotes(prev => prev.filter(n => n.id !== id));
+      // Remove the entry and any local replies (DB handles cascade, this keeps UI in sync)
+      setNotes(prev => prev.filter(n => n.id !== id && n.parent_id !== id));
     } else {
-      alert("Could not delete this entry. Check the browser console for details.");
+      alert("Could not delete. Check browser console for details.");
     }
   };
 
-  const openQuestions = notes.filter(n => n.note_type === "question" && !n.resolved);
-  const noteCount = notesLoaded ? notes.length : null;
+  // ── Answer a question ─────────────────────────────────────────────────────────
+  const startAnswer = (noteId) => { setAnswerNoteId(noteId); setAnswerText(""); setReplyToId(null); setEditId(null); };
+  const saveAnswer = async () => {
+    if (!answerText.trim()) return;
+    setAnswerSaving(true);
+    await resolveThreadNote(answerNoteId, answerText.trim());
+    setNotes(prev => prev.map(n => n.id === answerNoteId
+      ? { ...n, resolved: true, resolved_at: new Date().toISOString(), resolved_answer: answerText.trim() }
+      : n
+    ));
+    setAnswerNoteId(null); setAnswerText(""); setAnswerSaving(false);
+  };
+
+  // ── Reply to a topic ──────────────────────────────────────────────────────────
+  const startReply = (topicId) => { setReplyToId(topicId); setReplyText(""); setEditId(null); setAnswerNoteId(null); };
+  const saveReply = async () => {
+    if (!replyText.trim()) return;
+    setReplySaving(true);
+    const result = await addThreadNote(thread.id, replyText.trim(), "note", replyToId);
+    if (result) setNotes(prev => [...prev, result]);
+    setReplyText(""); setReplyToId(null); setReplySaving(false);
+  };
+
+  const TYPE_ICON  = { question: "❓", decision: "✅", note: "📋" };
+  const TYPE_COLOR = { question: "#7c3aed", decision: "#15803d", note: "#374151" };
 
   return (
     <div className="st-card">
@@ -2058,112 +2277,167 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
         {/* ── Knowledge Log ── */}
         <div className="tn-section">
           <div className="tn-header">
-            <span className="tn-title" onClick={handleToggleNotes}>
-              {notesOpen ? "▾" : "▸"} Knowledge Log{noteCount !== null ? ` (${noteCount})` : ""}
+            <span className="tn-title" style={{ cursor: "pointer" }} onClick={handleToggleNotes}>
+              {notesOpen ? "▾" : "▸"} Knowledge Log{notesLoaded ? ` (${topics.length})` : ""}
             </span>
-            {notesOpen && (
-              <button className="tn-add-btn" onClick={() => { setAddingNote(v => !v); setEditNoteId(null); setResolveNoteId(null); }}>
-                {addingNote ? "× Cancel" : "+ Add Entry"}
-              </button>
-            )}
           </div>
 
           {notesOpen && (
-            <>
+            <div style={{ marginTop: 10 }}>
               {notesLoading && <div style={{ fontSize: 12, color: "#b0a3d4", padding: "4px 0" }}>Loading…</div>}
-              {!notesLoading && notes.length === 0 && !addingNote && (
-                <div style={{ fontSize: 12, color: "#b0a3d4", fontStyle: "italic", padding: "4px 0" }}>No entries yet. Track questions, decisions, and updates here.</div>
-              )}
-              {!notesLoading && notes.length > 0 && (
-                <div className="tn-feed">
-                  {notes.map(note => {
-                    const isEditingNote   = editNoteId === note.id;
-                    const isResolvingNote = resolveNoteId === note.id;
-                    const resolvedByDec   = note.note_type === "question" ? notes.find(n => n.resolves_question_id === note.id) : null;
-                    const answersQ        = note.resolves_question_id ? notes.find(n => n.id === note.resolves_question_id) : null;
-                    return (
-                      <div key={note.id} className={`tn-note${note.resolved ? " tn-resolved" : ""}`}>
-                        {/* Note header: type badge + date */}
-                        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 6 }}>
-                          <span className={`tn-badge tn-badge-${note.note_type}`}>{NOTE_LABELS[note.note_type] || note.note_type}</span>
-                          <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#b0a3d4" }}>{fmtFull(note.created_at)}</span>
-                        </div>
-                        {/* Note text or edit form */}
-                        {isEditingNote ? (
-                          <div>
-                            <textarea className="st-inline-textarea" value={editNoteText} rows={3} autoFocus onChange={e => setEditNoteText(e.target.value)} />
-                            <div className="st-inline-actions">
-                              <button className="st-inline-save" onClick={saveEditNote}>Save</button>
-                              <button className="st-inline-cancel" onClick={() => setEditNoteId(null)}>Cancel</button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className={`tn-note-text${note.resolved && note.note_type === "question" ? " tn-resolved-text" : ""}`} style={{ marginBottom: 4 }}>{note.note_text}</div>
-                        )}
-                        {/* Links */}
-                        {answersQ && (
-                          <div className="tn-answers-tag">↳ Answers: {answersQ.note_text.length > 70 ? answersQ.note_text.slice(0, 70) + "…" : answersQ.note_text}</div>
-                        )}
-                        {resolvedByDec && !isEditingNote && (
-                          <div className="tn-answers-tag" style={{ background: "#ceebc3", color: "#1a4a0e" }}>✓ Decision recorded</div>
-                        )}
-                        {/* Edited / resolved stamps */}
-                        {!isEditingNote && (note.updated_at !== note.created_at || (note.resolved && note.resolved_at)) && (
-                          <div className="tn-note-meta" style={{ marginTop: 4 }}>
-                            {note.updated_at !== note.created_at && <span>edited {fmtFull(note.updated_at)}</span>}
-                            {note.resolved && note.resolved_at && <span style={{ color: "#2d8a3e" }}>✓ resolved {fmtFull(note.resolved_at)}</span>}
-                          </div>
-                        )}
-                        {/* Actions */}
-                        {!isEditingNote && (
-                          <div className="tn-note-actions">
-                            {!note.resolved && <button className="tn-action-btn" onClick={() => startEditNote(note)}>Edit</button>}
-                            {note.note_type === "question" && !note.resolved && !resolvedByDec && (
-                              <button className="tn-action-btn tn-resolve-btn" onClick={() => startResolve(note.id)}>Resolve</button>
-                            )}
-                            <button className="tn-action-btn tn-delete-btn" onClick={() => handleDeleteNote(note.id)}>Delete</button>
-                          </div>
-                        )}
-                        {isResolvingNote && (
-                          <div className="tn-resolve-modal">
-                            <div className="tn-resolve-modal-title">Resolve this question</div>
-                            <textarea className="st-inline-textarea" placeholder="Optional: enter the decision or answer — saved as a Decision entry…" value={resolveDecisionText} rows={2} autoFocus onChange={e => setResolveDecisionText(e.target.value)} />
-                            <div className="st-inline-actions">
-                              <button className="st-inline-save" onClick={handleResolve}>Mark Resolved</button>
-                              <button className="st-inline-cancel" onClick={() => setResolveNoteId(null)}>Cancel</button>
-                            </div>
-                          </div>
-                        )}
+
+              {/* ── Topics ── */}
+              {!notesLoading && topics.map(topic => {
+                const replies    = repliesByTopic[topic.id] || [];
+                const isEditing  = editId === topic.id;
+                const isAnswering= answerNoteId === topic.id;
+                const isReplying = replyToId === topic.id;
+                const typeLabel  = topic.note_type === "question"
+                  ? (topic.resolved ? "Question — answered" : "Question — open")
+                  : topic.note_type === "decision" ? "Decision" : "Note";
+                return (
+                  <div key={topic.id} style={{ marginBottom: 14, background: "#fafafa", border: "1px solid #e5e0f5", borderRadius: 6, overflow: "hidden" }}>
+                    {/* Topic header row */}
+                    <div style={{ padding: "10px 14px" }}>
+                      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8, marginBottom: 5 }}>
+                        <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: TYPE_COLOR[topic.note_type] || "#6b7280", fontWeight: 600 }}>
+                          {TYPE_ICON[topic.note_type]} {typeLabel}
+                        </span>
+                        <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#b0a3d4", flexShrink: 0 }}>{fmtFull(topic.created_at)}</span>
                       </div>
-                    );
-                  })}
+
+                      {/* Topic text or edit form */}
+                      {isEditing ? (
+                        <div>
+                          <textarea className="st-inline-textarea" value={editText} rows={3} autoFocus onChange={e => setEditText(e.target.value)} />
+                          <div className="st-inline-actions">
+                            <button className="st-inline-save" onClick={saveEditEntry}>Save</button>
+                            <button className="st-inline-cancel" onClick={() => setEditId(null)}>Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div style={{ fontSize: 13, color: "#1a0a4a", lineHeight: 1.6, marginBottom: 6 }}>{topic.note_text}</div>
+                      )}
+
+                      {/* Answer display — appears permanently once recorded */}
+                      {topic.note_type === "question" && topic.resolved && topic.resolved_answer && (
+                        <div style={{ background: "#ecfdf5", border: "1px solid #6ee7b7", borderRadius: 4, padding: "7px 10px", marginBottom: 8 }}>
+                          <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#065f46", textTransform: "uppercase", letterSpacing: ".06em", marginBottom: 3 }}>✓ Answer</div>
+                          <div style={{ fontSize: 12, color: "#065f46", lineHeight: 1.5 }}>{topic.resolved_answer}</div>
+                        </div>
+                      )}
+                      {topic.note_type === "question" && topic.resolved && !topic.resolved_answer && (
+                        <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#6ee7b7", marginBottom: 6 }}>✓ Marked answered</div>
+                      )}
+
+                      {/* Updated stamp */}
+                      {!isEditing && topic.updated_at && topic.updated_at !== topic.created_at && (
+                        <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#b0a3d4", marginBottom: 4 }}>edited {fmtFull(topic.updated_at)}</div>
+                      )}
+
+                      {/* Actions */}
+                      {!isEditing && !isAnswering && (
+                        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 4 }}>
+                          <button className="tn-action-btn" onClick={() => startEditEntry(topic)}>Edit</button>
+                          {topic.note_type === "question" && !topic.resolved && (
+                            <button className="tn-action-btn tn-resolve-btn" onClick={() => startAnswer(topic.id)}>Mark Answered</button>
+                          )}
+                          <button className="tn-action-btn" style={{ borderColor: "#c4b5e8", color: "#6b4fbb" }} onClick={() => startReply(topic.id)}>+ Reply</button>
+                          <button className="tn-action-btn tn-delete-btn" onClick={() => handleDelete(topic.id)}>Delete</button>
+                        </div>
+                      )}
+
+                      {/* Answer form */}
+                      {isAnswering && (
+                        <div style={{ marginTop: 8, background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 4, padding: "10px 12px" }}>
+                          <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#166534", textTransform: "uppercase", letterSpacing: ".08em", marginBottom: 6 }}>Record the answer</div>
+                          <textarea className="st-inline-textarea" placeholder="What was the answer or resolution?" value={answerText} rows={2} autoFocus onChange={e => setAnswerText(e.target.value)} />
+                          <div className="st-inline-actions">
+                            <button className="st-inline-save" disabled={answerSaving || !answerText.trim()} onClick={saveAnswer}>{answerSaving ? "Saving…" : "Save Answer"}</button>
+                            <button className="st-inline-cancel" onClick={() => setAnswerNoteId(null)}>Cancel</button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* ── Replies ── */}
+                    {replies.length > 0 && (
+                      <div style={{ borderTop: "1px solid #ede8fb" }}>
+                        {replies.map(reply => (
+                          <div key={reply.id} style={{ padding: "7px 14px 7px 26px", borderBottom: "1px solid #f3effe", display: "flex", alignItems: "flex-start", gap: 8 }}>
+                            <span style={{ color: "#c4b5e8", fontSize: 11, flexShrink: 0, marginTop: 2 }}>↳</span>
+                            <div style={{ flex: 1 }}>
+                              {editId === reply.id ? (
+                                <div>
+                                  <textarea className="st-inline-textarea" value={editText} rows={2} autoFocus onChange={e => setEditText(e.target.value)} />
+                                  <div className="st-inline-actions">
+                                    <button className="st-inline-save" onClick={saveEditEntry}>Save</button>
+                                    <button className="st-inline-cancel" onClick={() => setEditId(null)}>Cancel</button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ fontSize: 12, color: "#2d1a6e", lineHeight: 1.55 }}>{reply.note_text}</div>
+                              )}
+                              <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#b0a3d4", marginTop: 3 }}>{fmtFull(reply.created_at)}</div>
+                            </div>
+                            {editId !== reply.id && (
+                              <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                                <button className="tn-action-btn" onClick={() => startEditEntry(reply)}>Edit</button>
+                                <button className="tn-action-btn tn-delete-btn" onClick={() => handleDelete(reply.id)}>Delete</button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Reply form */}
+                    {isReplying && (
+                      <div style={{ padding: "10px 14px", background: "#faf8ff", borderTop: "1px solid #ede8fb" }}>
+                        <textarea className="st-inline-textarea" placeholder="Add a reply or follow-up note…" value={replyText} rows={2} autoFocus onChange={e => setReplyText(e.target.value)} />
+                        <div className="st-inline-actions">
+                          <button className="st-inline-save" disabled={replySaving || !replyText.trim()} onClick={saveReply}>{replySaving ? "Saving…" : "Add Reply"}</button>
+                          <button className="st-inline-cancel" onClick={() => setReplyToId(null)}>Cancel</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Empty state */}
+              {!notesLoading && topics.length === 0 && !addingType && (
+                <div style={{ fontSize: 12, color: "#b0a3d4", fontStyle: "italic", padding: "4px 0 12px" }}>
+                  No entries yet. Use the buttons below to start documenting questions, decisions, or notes for this thread.
                 </div>
               )}
 
-              {/* ── Add Entry Form ── */}
-              {addingNote && (
-                <div className="tn-add-form">
-                  <div className="tn-type-row">
-                    {NOTE_TYPES.map(t => (
-                      <button key={t} className={`tn-type-btn${newNoteType === t ? " active" : ""}`} onClick={() => setNewNoteType(t)}>{NOTE_LABELS[t]}</button>
-                    ))}
+              {/* ── Add topic form ── */}
+              {addingType ? (
+                <div style={{ marginTop: 8, background: "#f5f0ff", border: "1px solid #c4b5e8", borderRadius: 5, padding: "12px 14px" }}>
+                  <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".1em", color: "#6b4fbb", marginBottom: 8, fontWeight: 600 }}>
+                    New {TYPE_ICON[addingType]} {addingType === "question" ? "Question" : addingType === "decision" ? "Decision" : "Note"}
                   </div>
-                  {newNoteType === "decision" && openQuestions.length > 0 && (
-                    <div style={{ marginBottom: 8 }}>
-                      <label style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "#6b4fbb", display: "block", marginBottom: 4 }}>Answers question (optional)</label>
-                      <select className="st-input" style={{ marginBottom: 0 }} value={newNoteResolvesId} onChange={e => setNewNoteResolvesId(e.target.value)}>
-                        <option value="">— none —</option>
-                        {openQuestions.map(q => <option key={q.id} value={q.id}>{q.note_text.length > 80 ? q.note_text.slice(0, 80) + "…" : q.note_text}</option>)}
-                      </select>
-                    </div>
-                  )}
-                  <textarea className="st-inline-textarea" placeholder={newNoteType === "question" ? "What needs to be answered?" : newNoteType === "decision" ? "What was decided?" : "What happened or changed?"} value={newNoteText} rows={3} autoFocus onChange={e => setNewNoteText(e.target.value)} />
-                  <button className="tn-submit-btn" disabled={!newNoteText.trim() || addingSaving} onClick={handleAddNote}>
-                    {addingSaving ? "Saving…" : "Add Entry"}
-                  </button>
+                  <textarea className="st-inline-textarea"
+                    placeholder={
+                      addingType === "question" ? "What does ownership need to answer or decide?" :
+                      addingType === "decision" ? "What was decided, and by whom?" :
+                      "What context or information is worth capturing?"
+                    }
+                    value={addText} rows={3} autoFocus onChange={e => setAddText(e.target.value)} />
+                  <div className="st-inline-actions">
+                    <button className="st-inline-save" disabled={!addText.trim() || addSaving} onClick={handleAddEntry}>{addSaving ? "Saving…" : "Save"}</button>
+                    <button className="st-inline-cancel" onClick={() => { setAddingType(null); setAddText(""); }}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: "flex", gap: 6, marginTop: 10, flexWrap: "wrap" }}>
+                  <button className="tn-add-btn" onClick={() => setAddingType("question")}>❓ Question</button>
+                  <button className="tn-add-btn" onClick={() => setAddingType("decision")}>✅ Decision</button>
+                  <button className="tn-add-btn" onClick={() => setAddingType("note")}>📋 Note</button>
                 </div>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
@@ -2255,24 +2529,27 @@ function Dashboard({ onLogout }) {
     const noteMap = Object.fromEntries(allNotesByThread.map(x => [x.threadId, x.notes]));
     const fmtD = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
     const fmtDT = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-    const TYPE_LABELS = { question: "Question", decision: "Decision", update: "Update", note: "Note" };
+    const TYPE_ICON = { question: "❓", decision: "✅", note: "📋" };
     let md = `# Biggers Market — Ownership Strategy Threads\n*Exported ${fmtD(new Date().toISOString())}*\n\n`;
     for (const t of threads) {
       md += `---\n\n## ${t.title}\n`;
       md += `**Status:** ${t.status.charAt(0).toUpperCase() + t.status.slice(1)}  ·  **Horizon:** ${t.horizon === "near_term" ? "Near-term" : "Long-term"}\n\n`;
       if (t.description) md += `**Context:** ${t.description}\n\n`;
-      const notes = noteMap[t.id] || [];
-      if (notes.length > 0) {
+      const allNotes = noteMap[t.id] || [];
+      const topics = allNotes.filter(n => !n.parent_id);
+      const repliesByTopic = allNotes.reduce((acc, n) => { if (n.parent_id) { (acc[n.parent_id] = acc[n.parent_id] || []).push(n); } return acc; }, {});
+      if (topics.length > 0) {
         md += `### Knowledge Log\n\n`;
-        for (const n of notes) {
-          const label = TYPE_LABELS[n.note_type] || n.note_type;
-          md += `**${label}** — ${fmtDT(n.created_at)}\n`;
+        for (const n of topics) {
+          const icon = TYPE_ICON[n.note_type] || "•";
+          const typeLabel = n.note_type === "question" ? (n.resolved ? "Question — answered" : "Question — open") : n.note_type === "decision" ? "Decision" : "Note";
+          md += `**${icon} ${typeLabel}** — ${fmtDT(n.created_at)}\n`;
           md += `${n.note_text}\n`;
+          if (n.resolved && n.resolved_answer) md += `> ✓ **Answer:** ${n.resolved_answer}\n`;
+          else if (n.resolved && n.resolved_at) md += `> ✓ Marked answered ${fmtDT(n.resolved_at)}\n`;
           if (n.updated_at && n.updated_at !== n.created_at) md += `*Edited ${fmtDT(n.updated_at)}*\n`;
-          if (n.resolved && n.resolved_at) {
-            const ansQ = n.resolves_question_id ? notes.find(q => q.id === n.resolves_question_id) : null;
-            md += `*✓ Resolved ${fmtDT(n.resolved_at)}*${ansQ ? `\n*Answers: "${ansQ.note_text.slice(0, 80)}${ansQ.note_text.length > 80 ? "…" : ""}"*` : ""}\n`;
-          }
+          const replies = repliesByTopic[n.id] || [];
+          for (const r of replies) md += `  > ↳ ${fmtDT(r.created_at)}: ${r.note_text}\n`;
           md += "\n";
         }
       }
