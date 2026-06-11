@@ -313,19 +313,9 @@ const QUESTIONS = () => ({
 
   kate: {
     kpis: [
-      { id: "ly_orders",          label: `Total Orders — ${PRIOR_YEAR_WEEK().label}`,               type: "number", placeholder: "e.g. 19", hint: "Shopify → Analytics → Reports → Sales by date. Set date range to the dates above (same week last year). Total order count." },
-      { id: "ly_total_sales",     label: `Total Delivery Sales — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Same Shopify report. Total sales column. e.g. 1650" },
-      { id: "ly_avg_order",       label: `Avg Order Value — ${PRIOR_YEAR_WEEK().label}`,            type: "number", placeholder: "Total sales divided by total orders. Or Shopify → Analytics → Dashboard. Set date range to dates above. e.g. 86.84" },
-      { id: "ly_fulfill",         label: `Fulfillment Rate % — ${PRIOR_YEAR_WEEK().label}`,         type: "number", placeholder: "Orders completed with no substitutions or missing items divided by total orders, times 100. Set date range to dates above. e.g. 88" },
-      { id: "ly_top_1",           label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,           type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range to dates above. Top item by units sold. e.g. Strawberries" },
-      { id: "ly_top_2",           label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,       type: "text",   placeholder: "Same report, second item. Set date range to dates above. e.g. Blueberries" },
-      { id: "ly_new_customers",   label: `New Customers — ${PRIOR_YEAR_WEEK().label}`,              type: "number", placeholder: "e.g. 4", hint: "Shopify → Customers → filter by 'First order date' set to the date range above. Count results." },
-      { id: "ly_reactivations",   label: `Reactivated Customers — ${PRIOR_YEAR_WEEK().label}`,      type: "number", placeholder: "e.g. 3", hint: "Shopify → Customers → filter 'Last order date' is in the date range above AND 'Number of orders' is at least 2. Count how many show a 30+ day gap between last two orders." },
-      { id: "ly_items_per_order", label: `Avg Items Per Order — ${PRIOR_YEAR_WEEK().label}`,        type: "number", placeholder: "Shopify → Analytics → Reports → Sales by product. Total units sold divided by total orders. Set date range to dates above. e.g. 6.2" },
+      { id: "ly_top_2",           label: `2nd Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,       type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product. Set date range to dates above. Second item by units sold. e.g. Blueberries" },
       { id: "ly_email_revenue",   label: `Revenue from Emails — ${PRIOR_YEAR_WEEK().label}`,        type: "number", placeholder: "e.g. 480", hint: "Shopify → Marketing → Campaigns. Find campaigns sent that week. Sum the 'Revenue' column." },
       { id: "ly_top_category",    label: `Top Category by Revenue — ${PRIOR_YEAR_WEEK().label}`,   type: "text",   placeholder: "Shopify → Analytics → Reports → Sales by product type. Set date range to dates above. Top category by total revenue. e.g. Produce" },
-      { id: "ly_email1_open",     label: `Email 1 Open Rate % — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the first email sent that week. Open rate in campaign summary. e.g. 31" },
-      { id: "ly_email1_ctr",      label: `Email 1 CTR % — ${PRIOR_YEAR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR = clicked divided by delivered. e.g. 4.8" },
       { id: "ly_email2_open",     label: `Email 2 Open Rate % — ${PRIOR_YEAR_WEEK().label}`,       type: "number", placeholder: "Shopify Email → Campaigns. Find the second email sent that week. Open rate. e.g. 28" },
       { id: "ly_email2_ctr",      label: `Email 2 CTR % — ${PRIOR_YEAR_WEEK().label}`,             type: "number", placeholder: "Same campaign summary screen. CTR percentage. e.g. 3.9" },
       { id: "ly_cb_cogs",         label: `Est. CB Inventory Cost Used — ${PRIOR_YEAR_WEEK().label}`, type: "number", placeholder: "Estimate based on average unit cost of items pulled from CB that week. e.g. 580" },
@@ -1342,7 +1332,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
 
       <div className="step-bar">
         {steps.map((s, i) => (
-          <div key={i} className={`step-item ${i === step ? "active" : i < step ? "done" : ""}`} onClick={() => i < step && setStep(i)}>
+          <div key={i} className={`step-item ${i === step ? "active" : i < step ? "done" : ""}`} onClick={() => (previewMode || i < step) && setStep(i)} style={previewMode && i !== step ? { cursor: "pointer", opacity: 1 } : {}}>
             {i < step ? "✓ " : ""}{s}
           </div>
         ))}
