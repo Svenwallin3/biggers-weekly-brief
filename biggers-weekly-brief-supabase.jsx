@@ -26,6 +26,41 @@ const WEEK_KEY = () => { const now = new Date(); const base = now.getDay() === 0
 const WEEK_LABEL = () => { const now = new Date(); const base = now.getDay() === 0 ? new Date(now.getTime() + 86400000) : now; const b = getWeekBounds(base); return `${fmt(b.monday)} – ${fmt(b.sunday)}`; };
 const getPastWeekKeys = (n) => { const keys = []; const now = new Date(); for (let i = 0; i < n; i++) { const d = new Date(now); d.setDate(d.getDate() - i * 7); const bounds = getWeekBounds(d); keys.push({ key: weekKeyFromMonday(bounds.monday), label: `${fmt(bounds.monday)} – ${fmt(bounds.sunday)}` }); } return keys; };
 const isFirstMonday = () => { const d = new Date(); return d.getDay() === 1 && d.getDate() <= 7; };
+const getUpcomingHolidays = () => {
+  const today = new Date(); today.setHours(0,0,0,0);
+  const y = today.getFullYear();
+  // nth weekday helper: e.g. nthWeekday(y, 5, 0, 2) = 2nd Sunday in June
+  const nthWeekday = (year, month, dow, n) => { const d = new Date(year, month, 1); const diff = (dow - d.getDay() + 7) % 7; d.setDate(1 + diff + (n-1)*7); return d; };
+  const lastWeekday = (year, month, dow) => { const d = new Date(year, month+1, 0); const diff = (d.getDay() - dow + 7) % 7; d.setDate(d.getDate() - diff); return d; };
+  const fixed = (month, day, name) => ({ name, date: new Date(y, month, day) });
+  const holidays = [
+    fixed(0,  1,  "New Year's Day"),
+    fixed(1,  14, "Valentine's Day"),
+    { name: "St. Patrick's Day",   date: new Date(y, 2, 17) },
+    { name: "Easter",              date: (() => { const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),dy=((h+l-7*m+114)%31)+1; return new Date(y,mo-1,dy); })() },
+    { name: "Mother's Day",        date: nthWeekday(y, 4, 0, 2) },
+    { name: "Memorial Day",        date: lastWeekday(y, 4, 1) },
+    { name: "Father's Day",        date: nthWeekday(y, 5, 0, 3) },
+    fixed(6,  4,  "4th of July"),
+    { name: "Labor Day",           date: nthWeekday(y, 8, 1, 1) },
+    { name: "Columbus Day",        date: nthWeekday(y, 9, 1, 2) },
+    fixed(10, 11, "Veterans Day"),
+    { name: "Thanksgiving",        date: nthWeekday(y, 10, 4, 4) },
+    fixed(11, 24, "Christmas Eve"),
+    fixed(11, 25, "Christmas Day"),
+    fixed(11, 31, "New Year's Eve"),
+    // next year rollover
+    { name: "New Year's Day",      date: new Date(y+1, 0, 1) },
+    { name: "Valentine's Day",     date: new Date(y+1, 1, 14) },
+    { name: "Mother's Day",        date: nthWeekday(y+1, 4, 0, 2) },
+  ];
+  const inWeek  = holidays.filter(h => { const d=(h.date-today)/86400000; return d>=0 && d<=7; });
+  const inMonth = holidays.filter(h => { const d=(h.date-today)/86400000; return d>7  && d<=35; });
+  const fmtH = (h) => `${h.name} (${h.date.toLocaleDateString("en-US",{month:"short",day:"numeric"})})`;
+  const weekPart  = inWeek.length  ? ` Holidays in the next 7 days: ${inWeek.map(fmtH).join(", ")}.`  : "";
+  const monthPart = inMonth.length ? ` Coming up in the next month: ${inMonth.map(fmtH).join(", ")}.` : "";
+  return weekPart + monthPart;
+};
 const isBriefDay = () => { const d = new Date().getDay(); return d === 0 || d === 1; };
 const daysUntil = (dueDateStr) => { if (!dueDateStr) return null; const due = new Date(dueDateStr + "T00:00:00"); const today = new Date(); today.setHours(0, 0, 0, 0); return Math.ceil((due - today) / 86400000); };
 const THIRTY_DAYS_AGO = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
@@ -128,7 +163,10 @@ async function deleteStrategicThread(id) {
 
 // ── SUPABASE: THREAD NOTES ───────────────────────────────────────────────────
 async function getThreadNotes(threadId) {
-  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).not("note_type", "eq", "advisor").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+}
+async function getAdvisorNotes(threadId) {
+  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).eq("note_type", "advisor").order("created_at", { ascending: false }); return data || []; } catch { return []; }
 }
 async function addThreadNote(threadId, noteText, noteType, parentId) {
   try { const { data, error } = await supabase.from("thread_notes").insert({ thread_id: threadId, note_text: noteText, note_type: noteType || "note", parent_id: parentId || null }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
@@ -271,7 +309,7 @@ const QUESTIONS = () => ({
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $2,900 with two music nights. Same schedule this year. I am promoting Thursday Run Club on Instagram by Wednesday and putting a drink special on the board Friday open to capture early traffic. Target is $3,400.", bad: "Should be similar to last year. We will see how it goes." },
-      { id: "market_cross_traffic", label: "Are bar customers shopping the market floor? What are you doing this week to drive that connection? For example: I told customers about the grab and go sandwiches available for purchase.", type: "textarea", good: "I estimate 30 to 40 percent of Saturday bar customers had market bags. I started having staff mention the stone fruit display to people sitting at the bar. Two people got up and shopped after the mention. I am making that a standing floor prompt this week.", bad: "Some bar customers also shop. Hard to track exactly." },
+      { id: "upcoming_events", label: `What holidays or local events are coming up that could affect bar traffic?${getUpcomingHolidays()} Also include local festivals, neighborhood events, or community gatherings in the area — not concerts or theater. Cover both the next 7 days and the next month.`, type: "textarea", good: "Next week: Azalea Festival runs Saturday and Sunday two blocks away — we typically see a 20 to 30 percent walk-in spike on Saturday afternoon. I am adding a third bar staff member Saturday and prepping a festival-day cocktail special. Next month: 4th of July falls on a Friday this year. I am planning a Thursday evening pre-celebration event and will have a patriotic cocktail menu ready by June 25.", bad: "Nothing major coming up that I know of." },
       { id: "revenue_per_event", label: "Did the event nights from the previous week underperform, overperform, or perform to standard, and why do you think they did?", type: "textarea", good: "Friday underperformed. The band did not promote on their own social which hurt early traffic. Saturday overperformed — the band drew a crowd by 3pm instead of 5pm. Earlier arrivals stay longer and spend more. I am adding social promotion as a requirement for future bookings.", bad: "Both nights were decent. Saturday was better." },
       MAINTENANCE_Q,
       { id: "customer_feedback_mason", label: "Did you receive any customer feedback this week about anything?", type: "textarea", hint: "If none, write 'none'", good: "A customer mentioned the bar felt loud and crowded on Friday night and said they might not come back during peak hours. Worth flagging — if that is a recurring sentiment it affects our repeat rate on weekends.", bad: "No complaints this week." },
@@ -1775,7 +1813,10 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                           if (cur === null || isNaN(cur)) return null;
                           return (
                             <tr key={q.id} style={{ borderBottom: "1px solid #e0edf8" }}>
-                              <td style={{ padding: "6px 8px", color: "var(--ink2)", fontWeight: 500 }}>{q.label}</td>
+                              <td style={{ padding: "6px 8px" }}>
+                                <div style={{ color: "var(--ink2)", fontWeight: 500 }}>{q.label}</div>
+                                {q.definition && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 2, lineHeight: 1.4 }}>{q.definition.split(".")[0]}.</div>}
+                              </td>
                               <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "var(--ink)" }}>{cur}</td>
                               <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", color: "var(--ink4)" }}>{prev !== null && !isNaN(prev) ? prev : "—"}</td>
                               <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: dColor }}>
@@ -2063,8 +2104,11 @@ const THREAD_STATUS_OPTIONS = [
 function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated }) {
   // ── Thread-level state ─────────────────────────────────────────────────────────
   const [moving, setMoving]             = useState(false);
-  const [advisorOpen, setAdvisorOpen]   = useState(false);
-  const [editField, setEditField]       = useState(null); // 'title' | 'description'
+  const [advisorOpen, setAdvisorOpen]       = useState(false);
+  const [advisorNotes, setAdvisorNotes]     = useState([]);
+  const [advisorLoaded, setAdvisorLoaded]   = useState(false);
+  const [advisorLoading, setAdvisorLoading] = useState(false);
+  const [editField, setEditField]           = useState(null); // 'title' | 'description'
   const [editVal, setEditVal]           = useState("");
   const [saving, setSaving]             = useState(false);
 
@@ -2120,6 +2164,25 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
     setNotes(data);
     setNotesLoaded(true);
     setNotesLoading(false);
+  };
+
+  // ── Load / toggle advisor notes ───────────────────────────────────────────────
+  const handleToggleAdvisor = async () => {
+    const opening = !advisorOpen;
+    setAdvisorOpen(opening);
+    if (opening && !advisorLoaded) {
+      setAdvisorLoading(true);
+      const data = await getAdvisorNotes(thread.id);
+      setAdvisorNotes(data);
+      setAdvisorLoaded(true);
+      setAdvisorLoading(false);
+    }
+  };
+  const handleDeleteAdvisorNote = async (id) => {
+    const { error } = await deleteThreadNote(id);
+    if (!error) {
+      setAdvisorNotes(prev => prev.filter(n => n.id !== id));
+    }
   };
   const handleToggleNotes = async () => {
     const opening = !notesOpen;
@@ -2270,16 +2333,34 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
           )}
         </div>
 
-        {/* Advisor note — collapsed by default */}
-        {thread.last_advisor_note && (
-          <div className="st-section">
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }} onClick={() => setAdvisorOpen(o => !o)}>
-              <div className="st-section-lbl" style={{ marginBottom: 0 }}>Advisor Note</div>
-              <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#8a7ab0" }}>{advisorOpen ? "▾ hide" : "▸ show"}</span>
+        {/* ── Advisor Notes — full history, newest first ── */}
+        <div className="st-section">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer" }} onClick={handleToggleAdvisor}>
+            <div className="st-section-lbl" style={{ marginBottom: 0 }}>
+              Advisor Notes{advisorLoaded ? ` (${advisorNotes.length})` : ""}
             </div>
-            {advisorOpen && <div className="st-advisor" style={{ marginTop: 8 }}>{thread.last_advisor_note}</div>}
+            <span style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#8a7ab0" }}>{advisorOpen ? "▾ hide" : "▸ show"}</span>
           </div>
-        )}
+          {advisorOpen && (
+            <div style={{ marginTop: 8 }}>
+              {advisorLoading && <div style={{ fontSize: 12, color: "#b0a3d4" }}>Loading…</div>}
+              {!advisorLoading && advisorNotes.length === 0 && (
+                <div style={{ fontSize: 12, color: "#b0a3d4", fontStyle: "italic" }}>No advisor notes yet.</div>
+              )}
+              {!advisorLoading && advisorNotes.map(note => (
+                <div key={note.id} style={{ position: "relative", background: "#f5f0ff", borderRadius: 4, padding: "10px 14px", marginBottom: 8 }}>
+                  <div style={{ fontFamily: "'IBM Plex Mono',monospace", fontSize: 9, color: "#8a7ab0", marginBottom: 5 }}>
+                    {new Date(note.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}
+                  </div>
+                  <div style={{ fontSize: 13, color: "#2d1a6e", lineHeight: 1.6, fontStyle: "italic", paddingRight: 20 }}>{note.note_text}</div>
+                  <button onClick={() => handleDeleteAdvisorNote(note.id)}
+                    style={{ position: "absolute", top: 8, right: 10, background: "none", border: "none", cursor: "pointer", color: "#c4b5f0", fontSize: 12, lineHeight: 1 }}
+                    title="Delete this advisor note">✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* ── Knowledge Log ── */}
         <div className="tn-section">
