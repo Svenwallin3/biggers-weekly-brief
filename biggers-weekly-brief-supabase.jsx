@@ -307,6 +307,14 @@ const QUESTIONS = () => ({
       { id: "ly_top_seller",   label: `Top Selling Item — ${PRIOR_YEAR_WEEK().label}`,   type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Local IPA" },
       { id: "ly_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_YEAR_WEEK().label}`,   type: "number", placeholder: "Add up that week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 24" },
     ],
+    retrospective: [
+      { id: "pw_bar_sales",    label: `Bar Sales — ${PRIOR_WEEK().label}`,            type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 3200" },
+      { id: "pw_labor_pct",    label: `Bar Labor % — ${PRIOR_WEEK().label}`,          type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 18" },
+      { id: "pw_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_WEEK().label}`,     type: "number", placeholder: "Add up last week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 26" },
+      { id: "pw_events",       label: `Events or Music Nights Run — ${PRIOR_WEEK().label}`, type: "number", placeholder: "How many paid or scheduled events ran last week. e.g. 3" },
+      { id: "pw_top_seller",   label: `Top Selling Item — ${PRIOR_WEEK().label}`,     type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Frosé" },
+    ],
+    retrospective_simple: true,
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $2,900 with two music nights. Same schedule this year. I am promoting Thursday Run Club on Instagram by Wednesday and putting a drink special on the board Friday open to capture early traffic. Target is $3,400.", bad: "Should be similar to last year. We will see how it goes." },
       { id: "upcoming_events", label: `What holidays or local events are coming up that could affect bar traffic?${getUpcomingHolidays()} Also include local festivals, neighborhood events, or community gatherings in the area — not concerts or theater. Cover both the next 7 days and the next month.`, type: "textarea", good: "Next week: Azalea Festival runs Saturday and Sunday two blocks away — we typically see a 20 to 30 percent walk-in spike on Saturday afternoon. I am adding a third bar staff member Saturday and prepping a festival-day cocktail special. Next month: 4th of July falls on a Friday this year. I am planning a Thursday evening pre-celebration event and will have a patriotic cocktail menu ready by June 25.", bad: "Nothing major coming up that I know of." },
@@ -1384,12 +1392,15 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
             <div>
               <div className="bench-banner" style={{ borderLeftColor: "var(--blue)" }}>
                 <div className="bench-title" style={{ color: "var(--blue)" }}>Last Week — Review Window</div>
-                <div className="bench-dates">{PRIOR_WEEK().label} vs {PRIOR_YEAR_PRIOR_WEEK().label}</div>
-                <div className="bench-desc">Enter last week's actual results and the same week from prior year. Closes the loop before you plan the week ahead.</div>
+                <div className="bench-dates">{qs.retrospective_simple ? PRIOR_WEEK().label : `${PRIOR_WEEK().label} vs ${PRIOR_YEAR_PRIOR_WEEK().label}`}</div>
+                <div className="bench-desc">{qs.retrospective_simple ? "Enter last week's actual results. The prior year equivalent is pulled automatically from your previous submission." : "Enter last week's actual results and the same week from prior year. Closes the loop before you plan the week ahead."}</div>
               </div>
               <div className="sec">
-                <div className="sec-head"><div className="sec-num" style={{ background: "var(--blue)" }}>↺</div><div><div className="sec-title">Last Week — Actual Results</div><div className="sec-desc">Each row compares last week to the same week last year. Green = this year. Gray = prior year.</div></div></div>
-                <RetroCompare fields={qs.retrospective} values={answers} onChange={set} />
+                <div className="sec-head"><div className="sec-num" style={{ background: "var(--blue)" }}>↺</div><div><div className="sec-title">Last Week — Actual Results</div><div className="sec-desc">{qs.retrospective_simple ? "Enter last week's actuals below. Prior year same-week benchmark is derived from your previous submission." : "Each row compares last week to the same week last year. Green = this year. Gray = prior year."}</div></div></div>
+                {qs.retrospective_simple
+                  ? qs.retrospective.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)
+                  : <RetroCompare fields={qs.retrospective} values={answers} onChange={set} />
+                }
               </div>
             </div>
           )}
