@@ -79,7 +79,7 @@ const MANAGERS = {
 
 // ── SUPABASE: OPEN ITEMS ──────────────────────────────────────────────────────
 async function getOpenItems(managerId) {
-  try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).not("added_by", "eq", "granola").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).not("added_by", "eq", "granola").not("added_by", "eq", "telegram").order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function addOpenItem(managerId, itemText, dueDate, addedBy) {
   try { const { data, error } = await supabase.from("open_items").insert({ manager_id: managerId, item_text: itemText, due_date: dueDate, added_by: addedBy, week_added: WEEK_KEY(), completed: false }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
