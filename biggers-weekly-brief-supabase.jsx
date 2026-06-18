@@ -2988,7 +2988,6 @@ function Dashboard({ onLogout }) {
 
       {tab === "openitems" && (
         <div>
-          <PendingThreadNotesQueue />
           <GranolaQueue />
           <CEOTaskList onConvertToThread={(item) => handleConvertTaskToThread("ceo", item)} />
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
@@ -3054,6 +3053,8 @@ function Dashboard({ onLogout }) {
               <button className="st-add-btn" onClick={() => { setAddThreadOpen(o => !o); setAddThreadErr(""); }}>{addThreadOpen ? "Cancel" : "+ Add Thread"}</button>
             </div>
           </div>
+
+          <PendingThreadNotesQueue />
 
           {addThreadOpen && (
             <div className="st-add-panel">
