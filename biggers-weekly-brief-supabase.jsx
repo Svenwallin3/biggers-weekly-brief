@@ -163,13 +163,22 @@ async function deleteStrategicThread(id) {
 
 // ── SUPABASE: THREAD NOTES ───────────────────────────────────────────────────
 async function getThreadNotes(threadId) {
-  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).not("note_type", "eq", "advisor").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).not("note_type", "eq", "advisor").eq("status", "active").order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function getAdvisorNotes(threadId) {
-  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).eq("note_type", "advisor").order("created_at", { ascending: false }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("thread_notes").select("*").eq("thread_id", threadId).eq("note_type", "advisor").eq("status", "active").order("created_at", { ascending: false }); return data || []; } catch { return []; }
+}
+async function getPendingThreadNotes() {
+  try { const { data } = await supabase.from("thread_notes").select("*").eq("status", "pending").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+}
+async function approvePendingThreadNote(id) {
+  try { await supabase.from("thread_notes").update({ status: "active", updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function declinePendingThreadNote(id) {
+  try { await supabase.from("thread_notes").delete().eq("id", id); } catch (e) { console.error(e); }
 }
 async function addThreadNote(threadId, noteText, noteType, parentId) {
-  try { const { data, error } = await supabase.from("thread_notes").insert({ thread_id: threadId, note_text: noteText, note_type: noteType || "note", parent_id: parentId || null }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
+  try { const { data, error } = await supabase.from("thread_notes").insert({ thread_id: threadId, note_text: noteText, note_type: noteType || "note", parent_id: parentId || null, status: "active" }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; } }
 async function updateThreadNote(id, updates) {
   try { await supabase.from("thread_notes").update({ ...updates, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
@@ -1167,12 +1176,71 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
             {briefOpen && (
               <div className="read-only-view">
                 <div className="read-only-title">Your Brief — {WEEK_LABEL()}</div>
-                {allBriefQs.filter(q => currentWeekSub[q.id]).map(q => (
-                  <div key={q.id} className="r-block">
-                    <div className="r-q">{q.label}</div>
-                    <div className="r-text">{currentWeekSub[q.id]}</div>
+
+                {/* KPI grid — Prior Year Same Week benchmark */}
+                {qs?.kpis?.some(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "") && (
+                  <div style={{ marginBottom: 18 }}>
+                    <div className="r-lbl" style={{ marginBottom: 8 }}>Prior Year Same Week — Your Benchmark</div>
+                    <div className="kpi-grid">
+                      {qs.kpis.filter(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "").map(q => {
+                        const shortLbl = q.label.split(" — ")[0];
+                        const v = currentWeekSub[q.id];
+                        let display;
+                        if (/pct|_open|_ctr|fulfill/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `${n}%`; }
+                        else if (/sales|basket|avg_order|avg_basket|revenue|cogs/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `$${n.toLocaleString()}`; }
+                        else { display = String(v); }
+                        return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div></div>;
+                      })}
+                    </div>
                   </div>
-                ))}
+                )}
+
+                {/* PW vs PY comparison — same as CEO view */}
+                {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order"].some(k => currentWeekSub[k] != null && currentWeekSub[k] !== "") && (
+                  <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
+                    <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
+                    <div className="kpi-grid">
+                      {[
+                        { lbl: "Sales",          pw: currentWeekSub.pw_sales || currentWeekSub.pw_kitchen_sales, pyp: currentWeekSub.pyp_sales || currentWeekSub.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}` },
+                        { lbl: "Labor %",        pw: currentWeekSub.pw_labor_pct,       pyp: currentWeekSub.pyp_labor_pct,       fmt: v => `${parseNum(v)}%` },
+                        { lbl: "Transactions",   pw: currentWeekSub.pw_txn_count,       pyp: currentWeekSub.pyp_txn_count,       fmt: v => v },
+                        { lbl: "Avg Basket",     pw: currentWeekSub.pw_avg_basket,      pyp: currentWeekSub.pyp_avg_basket,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
+                        { lbl: "Top Category",   pw: currentWeekSub.pw_top_cat,         pyp: currentWeekSub.pyp_top_cat,         fmt: v => v },
+                        { lbl: "Food Cost %",    pw: currentWeekSub.pw_food_cost_pct,   pyp: currentWeekSub.pyp_food_cost_pct,   fmt: v => `${parseNum(v)}%` },
+                        { lbl: "Delivery Orders",pw: currentWeekSub.pw_orders,          pyp: currentWeekSub.pyp_orders,          fmt: v => v },
+                        { lbl: "Delivery Sales", pw: currentWeekSub.pw_total_sales,     pyp: currentWeekSub.pyp_total_sales,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; } },
+                        { lbl: "Avg Order",      pw: currentWeekSub.pw_avg_order,       pyp: currentWeekSub.pyp_avg_order,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
+                        { lbl: "Fulfillment %",  pw: currentWeekSub.pw_fulfill,         pyp: currentWeekSub.pyp_fulfill,         fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
+                        { lbl: "Items/Order",    pw: currentWeekSub.pw_items_per_order, pyp: currentWeekSub.pyp_items_per_order, fmt: v => v },
+                        { lbl: "Top Item",       pw: currentWeekSub.pw_top_1,           pyp: currentWeekSub.pyp_top_1,           fmt: v => v },
+                        { lbl: "Email 1 Open %", pw: currentWeekSub.pw_email1_open,     pyp: currentWeekSub.pyp_email1_open,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
+                        { lbl: "Email 1 CTR %",  pw: currentWeekSub.pw_email1_ctr,      pyp: currentWeekSub.pyp_email1_ctr,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
+                      ].filter(r => r.pw != null && r.pw !== "").map(r => (
+                        <div key={r.lbl} className="kpi">
+                          <div className="kpi-lbl">{r.lbl}</div>
+                          <div className="kpi-val">{r.fmt(r.pw)}</div>
+                          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>PW</div>
+                          {r.pyp != null && r.pyp !== "" && <>
+                            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
+                            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
+                          </>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Narrative / leadership Q&A — exclude KPI and retrospective fields (shown formatted above) */}
+                {(() => {
+                  const kpiRetroIds = new Set([...(qs?.kpis || []).map(q => q.id), ...(qs?.retrospective || []).map(q => q.id)]);
+                  return allBriefQs.filter(q => currentWeekSub[q.id] && !kpiRetroIds.has(q.id)).map(q => (
+                    <div key={q.id} className="r-block">
+                      <div className="r-q">{q.label}</div>
+                      <div className="r-text">{currentWeekSub[q.id]}</div>
+                    </div>
+                  ));
+                })()}
+
                 {currentWeekSub.confidence && (
                   <div className="r-block">
                     <div className="r-q">Confidence</div>
@@ -1863,6 +1931,63 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// ── PENDING THREAD NOTES QUEUE ────────────────────────────────────────────────
+function PendingThreadNotesQueue() {
+  const [items, setItems] = useState([]);
+  const [threadMap, setThreadMap] = useState({});
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    Promise.all([getPendingThreadNotes(), getStrategicThreads()]).then(([notes, threads]) => {
+      const map = {};
+      threads.forEach(t => { map[t.id] = t; });
+      setThreadMap(map);
+      setItems(notes);
+      setLoading(false);
+    });
+  }, []);
+
+  const handleApprove = async (item) => {
+    setItems(prev => prev.filter(i => i.id !== item.id));
+    await approvePendingThreadNote(item.id);
+  };
+
+  const handleDecline = async (item) => {
+    setItems(prev => prev.filter(i => i.id !== item.id));
+    await declinePendingThreadNote(item.id);
+  };
+
+  if (loading || items.length === 0) return null;
+
+  const typeLabel = (t) => t === "question" ? "❓ Question" : t === "decision" ? "✅ Decision" : t === "advisor" ? "🧵 Advisor Note" : "📋 Note";
+  const typeBg   = (t) => t === "question" ? "#dbeafe" : t === "decision" ? "#dcfce7" : t === "advisor" ? "#f5f0ff" : "#f3f4f6";
+  const typeClr  = (t) => t === "question" ? "#1e40af" : t === "decision" ? "#15803d" : t === "advisor" ? "#6b4fbb" : "#374151";
+
+  return (
+    <div style={{ border: "2px solid #6b4fbb", borderRadius: 8, padding: "16px 18px", marginBottom: 24, background: "#faf5ff" }}>
+      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".12em", color: "#6b4fbb", marginBottom: 12 }}>
+        Pending Thread Notes — {items.length} pending approval
+      </div>
+      {items.map(item => {
+        const thread = threadMap[item.thread_id];
+        return (
+          <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid #e9d5ff" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, flexWrap: "wrap" }}>
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", padding: "2px 7px", borderRadius: 3, background: typeBg(item.note_type), color: typeClr(item.note_type) }}>{typeLabel(item.note_type)}</span>
+              {thread && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#6b4fbb", fontStyle: "italic" }}>Thread: {thread.title}</span>}
+            </div>
+            <div style={{ fontSize: 13, color: "#1c1c1c", lineHeight: 1.5, marginBottom: 8 }}>{item.note_text}</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button onClick={() => handleApprove(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#6b4fbb", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
+              <button onClick={() => handleDecline(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#6b4fbb", border: "1px solid #6b4fbb", borderRadius: 4, cursor: "pointer" }}>Decline</button>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -2863,6 +2988,7 @@ function Dashboard({ onLogout }) {
 
       {tab === "openitems" && (
         <div>
+          <PendingThreadNotesQueue />
           <GranolaQueue />
           <CEOTaskList onConvertToThread={(item) => handleConvertTaskToThread("ceo", item)} />
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
