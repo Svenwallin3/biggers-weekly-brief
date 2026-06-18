@@ -432,7 +432,7 @@ const QUESTIONS = () => ({
       { id: "ly_gbp_dir_kit",    label: `Direction Requests — The Kitchen — Prior Week (${PRIOR_WEEK().label})`,         type: "number", placeholder: "Go to business.google.com → select The Kitchen location → Performance → set the date range to last week's dates above → find 'Direction requests' in the summary. e.g. 22" },
       { id: "ly_email_open",    label: `Newsletter Open Rate % — Prior Week (${PRIOR_WEEK().label})`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent last week. Open rate in the campaign row. If no newsletter went out last week, write 'none'. e.g. 26" },
       { id: "ly_email_ctr",     label: `Newsletter CTR % — Prior Week (${PRIOR_WEEK().label})`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. If no newsletter went out last week, write 'none'. e.g. 3.8" },
-      { id: "ly_list_size",     label: `Email List Size — Current`,           type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of today. e.g. 1840" },
+      { id: "ly_list_size",     label: `Email List Size — Current`,           type: "number", autoNet: true, placeholder: "AWeber → Subscribers tab. Total active subscribers as of today. e.g. 1840" },
     ],
     narrative: [
       { id: "week_outlook", label: "Based on last year's performance, what is your content plan this week and what will you do differently to improve on it?", type: "textarea", good: "Last year this week we did 3,800 reach with 2 video and 2 still posts. Engagement was 3.2%. Still posts underperformed. This week I am going 4 video 1 still. I am also posting the strawberry harvest video Tuesday at 7am instead of noon because our analytics show morning posts get 40% more weekday reach.", bad: "Will try to post more this week and improve engagement." },
@@ -1512,7 +1512,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
                   {fieldEl}
                   {delta !== null && (
                     <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)", marginTop: -8, marginBottom: 12, paddingLeft: 2 }}>
-                      {delta === 0 ? "→ no change vs last week" : delta > 0 ? `+${delta} vs last week` : `${delta} vs last week`}
+                      {delta === 0 ? "→ no change vs last week" : (() => { const pct = prev !== 0 ? ` (${delta > 0 ? "+" : ""}${((delta / prev) * 100).toFixed(1)}%)` : ""; return `${delta > 0 ? "+" : ""}${delta}${pct} vs last week`; })()}
                     </div>
                   )}
                   {delta === null && prev !== null && (
@@ -1844,9 +1844,9 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                           const delta = cur - prev;
                           const dColor = delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)";
                           if (q.autoNet) {
-                            // absolute delta for follower count
-                            const dLabel = delta === 0 ? "→" : delta > 0 ? `+${delta}` : String(delta);
-                            deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{dLabel} vs prev wk</div>;
+                            const absLabel = delta === 0 ? "→" : delta > 0 ? `+${delta}` : String(delta);
+                            const pct = prev !== 0 ? ` (${delta > 0 ? "+" : ""}${((delta / prev) * 100).toFixed(1)}%)` : "";
+                            deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{absLabel}{pct} vs prev wk</div>;
                           } else if (qs?.kpiPeriod === "prior_week" && prev !== 0) {
                             // % change for all other prior_week KPIs
                             const pct = ((delta / prev) * 100).toFixed(1);
