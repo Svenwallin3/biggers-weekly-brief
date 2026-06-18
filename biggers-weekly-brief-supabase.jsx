@@ -418,14 +418,18 @@ const QUESTIONS = () => ({
   },
 
   ashley: {
+    kpiPeriod: "prior_week",
     kpis: [
       { id: "ly_ig_reach",      label: `Instagram Reach — Prior Week (${PRIOR_WEEK().label})`,          type: "number", placeholder: "Instagram app → Profile → Professional Dashboard → Accounts Reached. Set date range to last week's dates above. e.g. 3800" },
       { id: "ly_ig_engage",     label: `Instagram Engagement Rate % — Prior Week (${PRIOR_WEEK().label})`, type: "number", placeholder: "Professional Dashboard → Engagement. Total interactions divided by reach, times 100. e.g. 3.2" },
-      { id: "ly_ig_follows",    label: `Follower Change — Prior Week (${PRIOR_WEEK().label})`,           type: "number", placeholder: "Professional Dashboard → Total Followers. Compare start and end of last week. e.g. +28" },
+      { id: "ly_ig_follower_count", label: `Total Followers — Current`,                                  type: "number", autoNet: true, placeholder: "Instagram app → Profile → tap your follower count. Enter today's total. e.g. 4280" },
       { id: "ly_profile_visits",label: `Profile Visits — Prior Week (${PRIOR_WEEK().label})`,            type: "number", placeholder: "Professional Dashboard → Accounts Reached → Profile Visits. Same date range. e.g. 210" },
       { id: "ly_story_reach",   label: `Story Reach — Prior Week (${PRIOR_WEEK().label})`,               type: "number", placeholder: "Professional Dashboard → Content → Stories tab. Sum reach across all stories last week. e.g. 880" },
       { id: "ly_posts",         label: `Posts Published — Prior Week (${PRIOR_WEEK().label})`,           type: "number", placeholder: "Count from your content calendar or Instagram profile grid. e.g. 4" },
-      { id: "ly_video_ratio",   label: `Video vs Still Ratio — Prior Week (${PRIOR_WEEK().label})`,      type: "text",   placeholder: "e.g. 2 video / 2 still" },
+      { id: "ly_ig_saves",       label: `Saves — Prior Week (${PRIOR_WEEK().label})`,                     type: "number", placeholder: "Professional Dashboard → Content. Tap each post → View Insights → Saves. Sum across all posts last week. e.g. 42" },
+      { id: "ly_gbp_dir_ms",     label: `Direction Requests — Market Street — Prior Week (${PRIOR_WEEK().label})`,       type: "number", placeholder: "Go to business.google.com → select the Market Street location → Performance → set the date range to last week's dates above → find 'Direction requests' in the summary. e.g. 48" },
+      { id: "ly_gbp_dir_cb",     label: `Direction Requests — Carolina Beach Rd — Prior Week (${PRIOR_WEEK().label})`,   type: "number", placeholder: "Go to business.google.com → select the Carolina Beach Road location → Performance → set the date range to last week's dates above → find 'Direction requests' in the summary. e.g. 31" },
+      { id: "ly_gbp_dir_kit",    label: `Direction Requests — The Kitchen — Prior Week (${PRIOR_WEEK().label})`,         type: "number", placeholder: "Go to business.google.com → select The Kitchen location → Performance → set the date range to last week's dates above → find 'Direction requests' in the summary. e.g. 22" },
       { id: "ly_email_open",    label: `Newsletter Open Rate % — Prior Week (${PRIOR_WEEK().label})`,    type: "number", placeholder: "AWeber → Reports → Broadcasts. Find the newsletter sent last week. Open rate in the campaign row. If no newsletter went out last week, write 'none'. e.g. 26" },
       { id: "ly_email_ctr",     label: `Newsletter CTR % — Prior Week (${PRIOR_WEEK().label})`,          type: "number", placeholder: "Same campaign row in AWeber. CTR = unique clicks divided by emails delivered. If no newsletter went out last week, write 'none'. e.g. 3.8" },
       { id: "ly_list_size",     label: `Email List Size — Current`,           type: "number", placeholder: "AWeber → Subscribers tab. Total active subscribers as of today. e.g. 1840" },
@@ -1180,7 +1184,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
                 {/* KPI grid — Prior Year Same Week benchmark */}
                 {qs?.kpis?.some(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "") && (
                   <div style={{ marginBottom: 18 }}>
-                    <div className="r-lbl" style={{ marginBottom: 8 }}>Prior Year Same Week — Your Benchmark</div>
+                    <div className="r-lbl" style={{ marginBottom: 8 }}>{qs.kpiPeriod === "prior_week" ? "Prior Week" : "Prior Year Same Week — Your Benchmark"}</div>
                     <div className="kpi-grid">
                       {qs.kpis.filter(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "").map(q => {
                         const shortLbl = q.label.split(" — ")[0];
@@ -1189,7 +1193,24 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
                         if (/pct|_open|_ctr|fulfill/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `${n}%`; }
                         else if (/sales|basket|avg_order|avg_basket|revenue|cogs/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `$${n.toLocaleString()}`; }
                         else { display = String(v); }
-                        return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div></div>;
+                        let deltaEl = null;
+                        const hasPrev = prevSubData && prevSubData[q.id] != null && prevSubData[q.id] !== "";
+                        if (hasPrev) {
+                          const cur = parseNum(v); const prev = parseNum(prevSubData[q.id]);
+                          if (!isNaN(cur) && !isNaN(prev)) {
+                            const delta = cur - prev;
+                            const dColor = delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)";
+                            if (q.autoNet) {
+                              const dLabel = delta === 0 ? "→" : delta > 0 ? `+${delta}` : String(delta);
+                              deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{dLabel} vs prev wk</div>;
+                            } else if (qs.kpiPeriod === "prior_week" && prev !== 0) {
+                              const pct = ((delta / prev) * 100).toFixed(1);
+                              const pctLabel = delta === 0 ? "→" : delta > 0 ? `+${pct}%` : `${pct}%`;
+                              deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{pctLabel} vs prev wk</div>;
+                            }
+                          }
+                        }
+                        return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div>{deltaEl}</div>;
                       })}
                     </div>
                   </div>
@@ -1316,9 +1337,10 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
   const briefAllowed = previewMode ? true : isBriefDay();
 
   useEffect(() => {
+    const needsPrev = (qs.cohorts && qs.cohorts.length > 0) || (qs.kpis && qs.kpis.some(k => k.autoNet)) || qs.kpiPeriod === "prior_week";
     if (previewMode) {
-      // only fetch prior week sub for cohort delta preview
-      if (qs.cohorts && qs.cohorts.length > 0) {
+      // only fetch prior week sub for cohort/autoNet delta preview
+      if (needsPrev) {
         const pwKey = priorWeekOf(WEEK_KEY());
         if (pwKey) getSub(id, pwKey).then(d => { if (d) setPrevSubData(d); });
       }
@@ -1327,7 +1349,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
     (async () => {
       const ex = await getSub(id, WEEK_KEY());
       if (ex) { setAlreadySubmitted(true); setCurrentWeekSub(ex); }
-      if (qs.cohorts && qs.cohorts.length > 0) {
+      if (needsPrev) {
         const pwKey = priorWeekOf(WEEK_KEY());
         if (pwKey) {
           const pwSub = await getSub(id, pwKey);
@@ -1473,13 +1495,34 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
             </div>
           )}
           <div className="bench-banner">
-            <div className="bench-title">Prior Year Benchmark Window</div>
-            <div className="bench-dates">{PRIOR_YEAR_WEEK().label}</div>
-            <div className="bench-desc">Pull all numbers below from this exact date range. Every field label shows you where to find it in your system.</div>
+            <div className="bench-title">{qs.kpiPeriod === "prior_week" ? "Prior Week" : "Prior Year Benchmark Window"}</div>
+            <div className="bench-dates">{qs.kpiPeriod === "prior_week" ? PRIOR_WEEK().label : PRIOR_YEAR_WEEK().label}</div>
+            <div className="bench-desc">{qs.kpiPeriod === "prior_week" ? "Enter your numbers for the week that just ended. The week before auto-populates from your previous brief for comparison." : "Pull all numbers below from this exact date range. Every field label shows you where to find it in your system."}</div>
           </div>
           <div className="sec">
-            <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">Last Year's Benchmark Numbers — Forward Looking</div><div className="sec-desc">These are last year's numbers for this upcoming week. Use them to set your targets for the week ahead.</div></div></div>
-            {qs.kpis.map(q => <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />)}
+            <div className="sec-head"><div className="sec-num">1</div><div><div className="sec-title">{qs.kpiPeriod === "prior_week" ? "Prior Week Numbers" : "Last Year's Benchmark Numbers — Forward Looking"}</div><div className="sec-desc">{qs.kpiPeriod === "prior_week" ? "Enter last week's actuals. Where available, the change vs the week before appears automatically." : "These are last year's numbers for this upcoming week. Use them to set your targets for the week ahead."}</div></div></div>
+            {qs.kpis.map(q => {
+              const fieldEl = <Field key={q.id} q={q} value={answers[q.id]} onChange={set} />;
+              if (!q.autoNet) return fieldEl;
+              const cur  = answers[q.id] != null && answers[q.id] !== "" ? Number(String(answers[q.id]).replace(/[^0-9.-]/g, "")) : null;
+              const prev = prevSubData && prevSubData[q.id] != null && prevSubData[q.id] !== "" ? Number(String(prevSubData[q.id]).replace(/[^0-9.-]/g, "")) : null;
+              const delta = cur !== null && !isNaN(cur) && prev !== null && !isNaN(prev) ? cur - prev : null;
+              return (
+                <div key={q.id}>
+                  {fieldEl}
+                  {delta !== null && (
+                    <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)", marginTop: -8, marginBottom: 12, paddingLeft: 2 }}>
+                      {delta === 0 ? "→ no change vs last week" : delta > 0 ? `+${delta} vs last week` : `${delta} vs last week`}
+                    </div>
+                  )}
+                  {delta === null && prev !== null && (
+                    <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink4)", marginTop: -8, marginBottom: 12, paddingLeft: 2 }}>
+                      Last week: {prev.toLocaleString()}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           {qs.cohorts && qs.cohorts.length > 0 && (
             <div className="sec">
@@ -1756,7 +1799,8 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
 
   useEffect(() => {
     if (!expanded || prevSubFetched) return;
-    if (!qs?.cohorts || qs.cohorts.length === 0) { setPrevSubFetched(true); return; }
+    const needsPrev = (qs?.cohorts && qs.cohorts.length > 0) || (qs?.kpis && qs.kpis.some(k => k.autoNet)) || qs?.kpiPeriod === "prior_week";
+    if (!needsPrev) { setPrevSubFetched(true); return; }
     const pwKey = priorWeekOf(selectedWeek);
     if (!pwKey) { setPrevSubFetched(true); return; }
     getSub(id, pwKey).then(d => { if (d) setPrevSub(d); setPrevSubFetched(true); });
@@ -1783,7 +1827,7 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
             <div>
               {qs?.kpis?.some(q => s[q.id] != null && s[q.id] !== "") && (
                 <div style={{ marginBottom: 18 }}>
-                  <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 8 }}>Prior Year Same Week — use these to set targets for the coming week</div>
+                  <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 8 }}>{qs?.kpiPeriod === "prior_week" ? "Prior Week" : "Prior Year Same Week — use these to set targets for the coming week"}</div>
                   <div className="kpi-grid">
                     {qs.kpis.filter(q => s[q.id] != null && s[q.id] !== "").map(q => {
                       const shortLbl = q.label.split(" — ")[0];
@@ -1792,7 +1836,26 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                       if (/pct|_open|_ctr|fulfill/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `${n}%`; }
                       else if (/sales|basket|avg_order|avg_basket|revenue|cogs/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `$${n.toLocaleString()}`; }
                       else { display = String(v); }
-                      return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div></div>;
+                      let deltaEl = null;
+                      const hasPrev = prevSub && prevSub[q.id] != null && prevSub[q.id] !== "";
+                      if (hasPrev) {
+                        const cur = parseNum(v); const prev = parseNum(prevSub[q.id]);
+                        if (!isNaN(cur) && !isNaN(prev)) {
+                          const delta = cur - prev;
+                          const dColor = delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)";
+                          if (q.autoNet) {
+                            // absolute delta for follower count
+                            const dLabel = delta === 0 ? "→" : delta > 0 ? `+${delta}` : String(delta);
+                            deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{dLabel} vs prev wk</div>;
+                          } else if (qs?.kpiPeriod === "prior_week" && prev !== 0) {
+                            // % change for all other prior_week KPIs
+                            const pct = ((delta / prev) * 100).toFixed(1);
+                            const pctLabel = delta === 0 ? "→" : delta > 0 ? `+${pct}%` : `${pct}%`;
+                            deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{pctLabel} vs prev wk</div>;
+                          }
+                        }
+                      }
+                      return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div>{deltaEl}</div>;
                     })}
                   </div>
                 </div>
@@ -1993,7 +2056,7 @@ function PendingThreadNotesQueue() {
 }
 
 // ── GRANOLA APPROVAL QUEUE ────────────────────────────────────────────────────
-function GranolaQueue() {
+function GranolaQueue({ onApprove }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   // per-item overrides: { [itemId]: { managerId, dueDate } }
@@ -2018,6 +2081,7 @@ function GranolaQueue() {
     const { managerId, dueDate } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date };
     setItems(prev => prev.filter(i => i.id !== item.id));
     await approveGranolaItem(item.id, managerId, dueDate);
+    onApprove?.();
   };
 
   const handleAllow = async (item) => {
@@ -2027,6 +2091,7 @@ function GranolaQueue() {
     if (managerId !== item.manager_id || dueDate !== item.due_date) {
       await supabase.from("open_items").update({ manager_id: managerId, due_date: dueDate || null }).eq("id", item.id);
     }
+    onApprove?.();
   };
 
   const handleDecline = async (item) => {
@@ -2075,7 +2140,7 @@ function GranolaQueue() {
 }
 
 // ── CEO PERSONAL TASKS ────────────────────────────────────────────────────────
-function CEOTaskList({ onConvertToThread }) {
+function CEOTaskList({ onConvertToThread, refreshKey }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newText, setNewText] = useState("");
@@ -2090,7 +2155,7 @@ function CEOTaskList({ onConvertToThread }) {
   const [editDue, setEditDue] = useState("");
   const today = new Date().toISOString().split("T")[0];
 
-  useEffect(() => { (async () => { setItems(await getOpenItems("ceo")); setLoading(false); })(); }, []);
+  useEffect(() => { (async () => { setLoading(true); setItems(await getOpenItems("ceo")); setLoading(false); })(); }, [refreshKey]);
   const handleCheckClick = (item) => setConfirm({ item, action: item.completed ? "uncomplete" : "complete" });
   const handleConfirm = async () => {
     const { item, action } = confirm; setConfirm(null);
@@ -2677,6 +2742,8 @@ function Dashboard({ onLogout }) {
   const [selectedWeek, setSelectedWeek] = useState(WEEK_OPTIONS[0].key);
   const [selectedWeekLabel, setSelectedWeekLabel] = useState(WEEK_OPTIONS[0].label);
   const [allOpenItems, setAllOpenItems] = useState({});
+  const [granolaRefreshKey, setGranolaRefreshKey] = useState(0);
+  const handleGranolaApprove = () => { loadOpenItems(); setGranolaRefreshKey(k => k + 1); };
   const [oiLoading, setOILoading] = useState(true);
   const [newItemText, setNewItemText] = useState({});
   const [newItemDue, setNewItemDue] = useState({});
@@ -2988,8 +3055,8 @@ function Dashboard({ onLogout }) {
 
       {tab === "openitems" && (
         <div>
-          <GranolaQueue />
-          <CEOTaskList onConvertToThread={(item) => handleConvertTaskToThread("ceo", item)} />
+          <GranolaQueue onApprove={handleGranolaApprove} />
+          <CEOTaskList onConvertToThread={(item) => handleConvertTaskToThread("ceo", item)} refreshKey={granolaRefreshKey} />
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
           {oiLoading ? <div className="empty">Loading open items...</div> : (
             Object.keys(MANAGERS).map(id => (
