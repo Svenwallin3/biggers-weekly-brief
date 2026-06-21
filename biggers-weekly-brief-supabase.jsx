@@ -68,6 +68,10 @@ const mondayOfWeekKey = (weekKey) => { const [ys, ws] = weekKey.split("-W"); con
 const priorWeekOf = (weekKey) => { const mon = mondayOfWeekKey(weekKey); if (!mon) return null; const pm = new Date(mon); pm.setDate(mon.getDate() - 7); return weekKeyFromMonday(pm); };
 
 const CEO_PIN = "9999";
+const OWNERSHIP_USERS = {
+  andrew: { pin: "9997", label: "Andrew Kameron", role: "Ownership Partner", color: "#2d4a1e" },
+  wells:  { pin: "9998", label: "Wells Struble",  role: "Ownership Partner", color: "#1e2d4a" },
+};
 const MANAGERS = {
   tamara: { pin: "1001", label: "Tamara Thomas",     role: "GM, Market Street",          color: "#1a4a2e" },
   quinn:  { pin: "1002", label: "Quinn Miller",      role: "GM, Carolina Beach Road",    color: "#1a2e5c" },
@@ -100,7 +104,7 @@ async function updateOpenItem(itemId, itemText, dueDate) {
   try { await supabase.from("open_items").update(fields).eq("id", itemId); } catch (e) { console.error(e); }
 }
 async function getGranolaQueue() {
-  try { const { data } = await supabase.from("open_items").select("*").in("added_by", ["granola", "telegram"]).eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("open_items").select("*").in("added_by", ["granola", "telegram", "ownership_proposal"]).eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function approveGranolaItem(id, managerId, dueDate) {
   try { await supabase.from("open_items").update({ added_by: "ceo", manager_id: managerId, due_date: dueDate || null }).eq("id", id); } catch (e) { console.error(e); }
@@ -110,6 +114,16 @@ async function approveGranolaItemVisible(id) {
 }
 async function reassignGranolaItem(id, newManagerId) {
   try { await supabase.from("open_items").update({ manager_id: newManagerId }).eq("id", id); } catch (e) { console.error(e); }
+}
+
+// ── SUPABASE: THREAD SNOOZE ───────────────────────────────────────────────────
+async function snoozeThread(id, days) {
+  const d = new Date(); d.setDate(d.getDate() + days);
+  const snoozedUntil = d.toISOString().split("T")[0];
+  try { await supabase.from("strategic_threads").update({ snoozed_until: snoozedUntil, updated_at: new Date().toISOString() }).eq("id", id); return snoozedUntil; } catch (e) { console.error(e); return null; }
+}
+async function clearThreadSnooze(id) {
+  try { await supabase.from("strategic_threads").update({ snoozed_until: null, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
 
 // ── SUPABASE: CEO NOTES ───────────────────────────────────────────────────────
@@ -1285,6 +1299,7 @@ function Login({ onLogin }) {
   const go = () => {
     if (!who) { setErr("Select your name first."); return; }
     if (who === "ceo") { if (pin === CEO_PIN) { onLogin("ceo"); return; } setErr("Incorrect PIN."); return; }
+    if (OWNERSHIP_USERS[who]) { if (pin === OWNERSHIP_USERS[who].pin) { onLogin(who); return; } setErr("Incorrect PIN."); return; }
     if (pin === MANAGERS[who].pin) { onLogin(who); return; }
     setErr("Incorrect PIN. Try again.");
   };
@@ -1300,6 +1315,9 @@ function Login({ onLogin }) {
           <select value={who} onChange={e => { setWho(e.target.value); setPin(""); setErr(""); }}>
             <option value="">Select your name...</option>
             {Object.entries(MANAGERS).map(([id, m]) => <option key={id} value={id}>{m.label} — {m.role}</option>)}
+            <optgroup label="Ownership">
+              {Object.entries(OWNERSHIP_USERS).map(([id, u]) => <option key={id} value={id}>{u.label} — {u.role}</option>)}
+            </optgroup>
             <option value="ceo">Sven Wallin — CEO Dashboard</option>
           </select>
         </div>
@@ -2110,12 +2128,14 @@ function GranolaQueue({ onApprove }) {
       </div>
       {items.map(item => {
         const ov = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date || "" };
-        const mgrLabel = ov.managerId === "ceo" ? "Sven" : (MANAGERS[ov.managerId]?.label?.split(" ")[0] || ov.managerId);
-        const sourceLabel = item.added_by === "telegram" ? "Telegram" : "Granola";
+        const mgrLabel = ov.managerId === "ceo" ? "Sven" : (MANAGERS[ov.managerId]?.label?.split(" ")[0] || OWNERSHIP_USERS[ov.managerId]?.label?.split(" ")[0] || ov.managerId);
+        const sourceLabel = item.added_by === "telegram" ? "Telegram" : item.added_by === "ownership_proposal" ? "Partner Proposal" : "Granola";
+        const sourceBg = item.added_by === "telegram" ? "#dbeafe" : item.added_by === "ownership_proposal" ? "#d1fae5" : "#fde68a";
+        const sourceColor = item.added_by === "telegram" ? "#1e40af" : item.added_by === "ownership_proposal" ? "#065f46" : "#92400e";
         return (
           <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid #fde68a" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", padding: "2px 7px", borderRadius: 3, background: item.added_by === "telegram" ? "#dbeafe" : "#fde68a", color: item.added_by === "telegram" ? "#1e40af" : "#92400e" }}>{sourceLabel}</span>
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", padding: "2px 7px", borderRadius: 3, background: sourceBg, color: sourceColor }}>{sourceLabel}</span>
             </div>
             <div style={{ fontSize: 13, color: "#1c1c1c", lineHeight: 1.4, marginBottom: 8 }}>{item.item_text}</div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -2125,6 +2145,11 @@ function GranolaQueue({ onApprove }) {
                 {Object.entries(MANAGERS).map(([id, m]) => (
                   <option key={id} value={id}>{m.label.split(" ")[0]}</option>
                 ))}
+                <optgroup label="Ownership">
+                  {Object.entries(OWNERSHIP_USERS).map(([id, u]) => (
+                    <option key={id} value={id}>{u.label.split(" ")[0]}</option>
+                  ))}
+                </optgroup>
               </select>
               <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Due:</span>
               <input type="date" value={ov.dueDate} onChange={e => setOverride(item.id, "dueDate", e.target.value)} style={{ ...inputStyle, padding: "2px 4px" }} />
@@ -2305,6 +2330,22 @@ const THREAD_STATUS_OPTIONS = [
 function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated }) {
   // ── Thread-level state ─────────────────────────────────────────────────────────
   const [moving, setMoving]             = useState(false);
+  const [snoozeOpen, setSnoozeOpen]     = useState(false);
+  const [snoozeUntil, setSnoozeUntil]   = useState(thread.snoozed_until || null);
+  const todayStr = new Date().toISOString().split("T")[0];
+  const isSnoozed = snoozeUntil && snoozeUntil >= todayStr;
+
+  const handleSnooze = async (days) => {
+    const result = await snoozeThread(thread.id, days);
+    if (result) { setSnoozeUntil(result); if (onThreadUpdated) onThreadUpdated(thread.id, { snoozed_until: result }); }
+    setSnoozeOpen(false);
+  };
+  const handleClearSnooze = async () => {
+    await clearThreadSnooze(thread.id);
+    setSnoozeUntil(null);
+    if (onThreadUpdated) onThreadUpdated(thread.id, { snoozed_until: null });
+  };
+
   const [advisorOpen, setAdvisorOpen]       = useState(false);
   const [advisorNotes, setAdvisorNotes]     = useState([]);
   const [advisorLoaded, setAdvisorLoaded]   = useState(false);
@@ -2496,6 +2537,29 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
             ))}
             <button className="st-btn st-btn-convert" style={{ fontSize: 9, padding: "3px 10px" }}
               onClick={() => onConvert(thread.id, thread.title)}>→ Task</button>
+            {/* Snooze button */}
+            <div style={{ position: "relative", display: "inline-block" }}>
+              {isSnoozed ? (
+                <button className="st-btn" style={{ fontSize: 9, padding: "3px 10px", background: "#f3f4f6", color: "#6b7280", border: "1px solid #d1d5db" }} onClick={handleClearSnooze} title="Clear snooze — thread will reappear in briefs">
+                  💤 Snoozed · Clear
+                </button>
+              ) : (
+                <button className="st-btn" style={{ fontSize: 9, padding: "3px 10px", background: "#f9fafb", color: "#6b7280", border: "1px solid #d1d5db" }} onClick={() => setSnoozeOpen(o => !o)}>
+                  💤 Snooze
+                </button>
+              )}
+              {snoozeOpen && (
+                <div style={{ position: "absolute", top: "100%", left: 0, zIndex: 50, background: "#fff", border: "1px solid #d1d5db", borderRadius: 4, padding: 4, boxShadow: "0 4px 12px rgba(0,0,0,.1)", minWidth: 120, marginTop: 2 }}>
+                  {[7, 14, 30].map(d => (
+                    <button key={d} onClick={() => handleSnooze(d)} style={{ display: "block", width: "100%", textAlign: "left", padding: "5px 10px", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", background: "none", border: "none", cursor: "pointer", color: "#374151" }}
+                      onMouseOver={e => e.target.style.background = "#f3f4f6"} onMouseOut={e => e.target.style.background = "none"}>
+                      {d} days
+                    </button>
+                  ))}
+                  <button onClick={() => setSnoozeOpen(false)} style={{ display: "block", width: "100%", textAlign: "left", padding: "4px 10px", fontSize: 10, fontFamily: "'IBM Plex Mono', monospace", background: "none", border: "none", borderTop: "1px solid #e5e7eb", cursor: "pointer", color: "#9ca3af", marginTop: 2 }}>Cancel</button>
+                </div>
+              )}
+            </div>
           </div>
           <div className="st-updated">Updated {fmtDate(thread.updated_at)}{thread.source && thread.source !== "manual" ? ` · via ${thread.source}` : ""}</div>
         </div>
@@ -2507,6 +2571,11 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
               {current?.label || thread.status}
             </span>
             <span className={`st-badge ${thread.horizon === "near_term" ? "st-badge-near" : "st-badge-long"}`}>{thread.horizon === "near_term" ? "Near-term" : "Long-term"}</span>
+            {isSnoozed && (
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, padding: "2px 7px", borderRadius: 3, background: "#f3f4f6", color: "#6b7280", letterSpacing: ".05em" }}>
+                💤 Until {new Date(snoozeUntil + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+              </span>
+            )}
           </div>
         </div>
       </div>
@@ -2778,6 +2847,7 @@ function Dashboard({ onLogout }) {
     setOILoading(true);
     const result = {};
     for (const id of Object.keys(MANAGERS)) result[id] = await getOpenItems(id);
+    for (const id of Object.keys(OWNERSHIP_USERS)) result[id] = await getOpenItems(id);
     setAllOpenItems(result);
     setOILoading(false);
   };
@@ -3073,6 +3143,49 @@ function Dashboard({ onLogout }) {
               />
             ))
           )}
+          {/* Ownership Partner Action Items */}
+          {!oiLoading && (
+            <div style={{ marginTop: 24 }}>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Ownership Action Items</div>
+              {Object.entries(OWNERSHIP_USERS).map(([uid, udata]) => {
+                const items = (allOpenItems[uid] || []).filter(i => !i.completed);
+                return (
+                  <div key={uid} style={{ border: "1px solid var(--border)", borderRadius: 6, marginBottom: 12, overflow: "hidden" }}>
+                    <div style={{ padding: "10px 16px", background: "var(--surface)", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 14, color: "var(--ink)" }}>{udata.label}</div>
+                        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginTop: 1 }}>{udata.role}</div>
+                      </div>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)" }}>{items.length} open</span>
+                    </div>
+                    <div style={{ padding: "8px 16px" }}>
+                      {items.length === 0 && <div style={{ fontSize: 13, color: "var(--ink4)", fontStyle: "italic", padding: "4px 0" }}>No open tasks.</div>}
+                      {items.map(item => {
+                        const today = new Date().toISOString().split("T")[0];
+                        const overdue = item.due_date && item.due_date < today;
+                        return (
+                          <div key={item.id} style={{ padding: "6px 0", borderBottom: "1px solid var(--border)", display: "flex", alignItems: "flex-start", gap: 8 }}>
+                            <input type="checkbox" checked={false} onChange={async () => { await handleToggleOI(uid, item, "complete"); }} style={{ marginTop: 3, cursor: "pointer" }} />
+                            <div style={{ flex: 1 }}>
+                              <div style={{ fontSize: 13, color: "var(--ink)" }}>{item.item_text}</div>
+                              {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 1, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {/* Add task to this ownership user */}
+                      <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                        <input style={{ flex: 1, minWidth: 140, fontSize: 12, padding: "4px 7px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder={`Add task for ${udata.label.split(" ")[0]}...`} value={newItemText[uid] || ""} onChange={e => setNewItemText(p => ({ ...p, [uid]: e.target.value }))} onKeyDown={e => e.key === "Enter" && handleAddOI(uid)} />
+                        <input type="date" style={{ fontSize: 11, padding: "4px 5px", border: "1px solid var(--border)", borderRadius: 4 }} value={newItemDue[uid] || ""} onChange={e => setNewItemDue(p => ({ ...p, [uid]: e.target.value }))} />
+                        <button className="btn" style={{ padding: "5px 12px", fontSize: 11 }} onClick={() => handleAddOI(uid)}>Add</button>
+                      </div>
+                      {newItemErr[uid] && <div className="err" style={{ marginTop: 4 }}>{newItemErr[uid]}</div>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -3313,6 +3426,187 @@ function Dashboard({ onLogout }) {
   );
 }
 
+// ── OWNERSHIP DASHBOARD ───────────────────────────────────────────────────────
+function OwnershipDashboard({ userId, onLogout }) {
+  const user = OWNERSHIP_USERS[userId];
+  const otherPartnerId = Object.keys(OWNERSHIP_USERS).find(id => id !== userId);
+  const otherPartner = OWNERSHIP_USERS[otherPartnerId];
+
+  const [myItems, setMyItems] = useState([]);
+  const [allMgrItems, setAllMgrItems] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [mgrExpanded, setMgrExpanded] = useState(null);
+
+  const [myNewText, setMyNewText] = useState("");
+  const [myNewDue, setMyNewDue] = useState("");
+  const [myNewErr, setMyNewErr] = useState("");
+
+  const [mgrNewText, setMgrNewText] = useState({});
+  const [mgrNewDue, setMgrNewDue] = useState({});
+  const [mgrNewErr, setMgrNewErr] = useState({});
+
+  const [proposeText, setProposeText] = useState("");
+  const [proposeDue, setProposeDue] = useState("");
+  const [proposeOpen, setProposeOpen] = useState(false);
+  const [proposeErr, setProposeErr] = useState("");
+
+  const today = new Date().toISOString().split("T")[0];
+
+  useEffect(() => {
+    logDashboardAccess(userId);
+    (async () => {
+      const mine = await getOpenItems(userId);
+      setMyItems(mine);
+      const mgrResult = {};
+      for (const id of Object.keys(MANAGERS)) mgrResult[id] = await getOpenItems(id);
+      setAllMgrItems(mgrResult);
+      setLoading(false);
+    })();
+  }, [userId]);
+
+  const handleAddMyTask = async () => {
+    if (!myNewText.trim()) { setMyNewErr("Enter a task."); return; }
+    if (!myNewDue) { setMyNewErr("Set a due date."); return; }
+    const item = await addOpenItem(userId, myNewText.trim(), myNewDue, "ceo");
+    if (item) { setMyItems(prev => [...prev, item]); setMyNewText(""); setMyNewDue(""); setMyNewErr(""); }
+  };
+
+  const handleCompleteMyTask = async (item) => {
+    await completeOpenItem(item.id);
+    setMyItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: true, completed_at: new Date().toISOString() } : i));
+  };
+
+  const handleAddMgrTask = async (managerId) => {
+    const text = (mgrNewText[managerId] || "").trim();
+    const due = mgrNewDue[managerId] || "";
+    if (!text) { setMgrNewErr(p => ({ ...p, [managerId]: "Enter a task." })); return; }
+    if (!due) { setMgrNewErr(p => ({ ...p, [managerId]: "Set a due date." })); return; }
+    const item = await addOpenItem(managerId, text, due, "ceo");
+    if (item) {
+      setAllMgrItems(prev => ({ ...prev, [managerId]: [...(prev[managerId] || []), item] }));
+      setMgrNewText(p => ({ ...p, [managerId]: "" }));
+      setMgrNewDue(p => ({ ...p, [managerId]: "" }));
+      setMgrNewErr(p => ({ ...p, [managerId]: "" }));
+    }
+  };
+
+  const handleProposeForPartner = async () => {
+    if (!proposeText.trim()) { setProposeErr("Enter a task."); return; }
+    if (!proposeDue) { setProposeErr("Set a due date."); return; }
+    const item = await addOpenItem(otherPartnerId, proposeText.trim(), proposeDue, "ownership_proposal");
+    if (item) { setProposeText(""); setProposeDue(""); setProposeOpen(false); setProposeErr(""); }
+  };
+
+  if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
+
+  const activeMyItems = myItems.filter(i => !i.completed);
+
+  return (
+    <div className="screen"><div className="wrap-wide">
+      <div className="dash-top">
+        <div>
+          <div className="dash-h">{user.label}</div>
+          <div className="dash-sub">Ownership Partner · Biggers Market</div>
+        </div>
+        <button className="logout-hdr" onClick={onLogout}>Sign out</button>
+      </div>
+
+      {/* ── My Tasks ── */}
+      <div className="sec">
+        <div className="sec-head">
+          <div className="sec-num" style={{ background: "var(--accent)" }}>✓</div>
+          <div><div className="sec-title">Your Action Items</div></div>
+        </div>
+        {activeMyItems.length === 0 && <div className="empty">No open tasks.</div>}
+        {activeMyItems.map(item => {
+          const overdue = item.due_date && item.due_date < today;
+          return (
+            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+              <input type="checkbox" checked={false} onChange={() => handleCompleteMyTask(item)} style={{ marginTop: 3, cursor: "pointer" }} />
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 14, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
+                {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+              </div>
+            </div>
+          );
+        })}
+        {/* Add my task */}
+        <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+          <input style={{ flex: 1, minWidth: 160, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder="Add a task for yourself..." value={myNewText} onChange={e => setMyNewText(e.target.value)} onKeyDown={e => e.key === "Enter" && handleAddMyTask()} />
+          <input type="date" style={{ fontSize: 12, padding: "6px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={myNewDue} onChange={e => setMyNewDue(e.target.value)} />
+          <button className="btn" style={{ padding: "6px 14px" }} onClick={handleAddMyTask}>Add</button>
+        </div>
+        {myNewErr && <div className="err" style={{ marginTop: 4 }}>{myNewErr}</div>}
+
+        {/* Propose for other partner */}
+        <div style={{ marginTop: 16, borderTop: "1px dashed var(--border)", paddingTop: 14 }}>
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 8 }}>
+            Propose a task for {otherPartner.label.split(" ")[0]} — goes to Sven for approval
+          </div>
+          {!proposeOpen ? (
+            <button onClick={() => setProposeOpen(true)} style={{ fontSize: 12, padding: "5px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "var(--ink3)", cursor: "pointer" }}>
+              + Propose task for {otherPartner.label.split(" ")[0]}
+            </button>
+          ) : (
+            <div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                <input style={{ flex: 1, minWidth: 160, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder={`Task for ${otherPartner.label.split(" ")[0]}...`} value={proposeText} onChange={e => setProposeText(e.target.value)} />
+                <input type="date" style={{ fontSize: 12, padding: "6px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={proposeDue} onChange={e => setProposeDue(e.target.value)} />
+                <button className="btn" style={{ padding: "6px 14px" }} onClick={handleProposeForPartner}>Submit</button>
+                <button onClick={() => { setProposeOpen(false); setProposeErr(""); }} style={{ fontSize: 12, padding: "5px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "var(--ink3)", cursor: "pointer" }}>Cancel</button>
+              </div>
+              {proposeErr && <div className="err" style={{ marginTop: 4 }}>{proposeErr}</div>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ── Manager Action Items ── */}
+      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
+      {Object.keys(MANAGERS).map(id => {
+        const mgr = MANAGERS[id];
+        const items = allMgrItems[id] || [];
+        const active = items.filter(i => !i.completed);
+        const isOpen = mgrExpanded === id;
+        return (
+          <div key={id} className="mgr-collapse">
+            <div className="mgr-collapse-head" onClick={() => setMgrExpanded(isOpen ? null : id)}>
+              <div>
+                <div className="mgr-collapse-name">{mgr.label}</div>
+                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{mgr.role}</div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <span className="mgr-collapse-count">{active.length} open</span>
+                <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{isOpen ? "▲" : "▼"}</span>
+              </div>
+            </div>
+            {isOpen && (
+              <div className="mgr-collapse-body">
+                {active.length === 0 && <div className="empty" style={{ padding: "10px 16px" }}>No open tasks.</div>}
+                {active.map(item => {
+                  const overdue = item.due_date && item.due_date < today;
+                  return (
+                    <div key={item.id} style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)" }}>
+                      <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
+                      {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                    </div>
+                  );
+                })}
+                <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                  <input style={{ flex: 1, minWidth: 140, fontSize: 12, padding: "4px 7px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder="Add task..." value={mgrNewText[id] || ""} onChange={e => setMgrNewText(p => ({ ...p, [id]: e.target.value }))} onKeyDown={e => e.key === "Enter" && handleAddMgrTask(id)} />
+                  <input type="date" style={{ fontSize: 11, padding: "4px 5px", border: "1px solid var(--border)", borderRadius: 4 }} value={mgrNewDue[id] || ""} onChange={e => setMgrNewDue(p => ({ ...p, [id]: e.target.value }))} />
+                  <button className="btn" style={{ padding: "5px 12px", fontSize: 11 }} onClick={() => handleAddMgrTask(id)}>Add</button>
+                </div>
+                {mgrNewErr[id] && <div className="err" style={{ padding: "0 16px 8px" }}>{mgrNewErr[id]}</div>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div></div>
+  );
+}
+
 // ── APP ───────────────────────────────────────────────────────────────────────
 export default function App() {
   const [user, setUser] = useState(null);
@@ -3331,7 +3625,8 @@ export default function App() {
       </div>
       {!user && <Login onLogin={setUser} />}
       {user === "ceo" && <Dashboard onLogout={() => setUser(null)} />}
-      {user && user !== "ceo" && <ManagerForm id={user} onLogout={() => setUser(null)} />}
+      {user && OWNERSHIP_USERS[user] && <OwnershipDashboard userId={user} onLogout={() => setUser(null)} />}
+      {user && user !== "ceo" && !OWNERSHIP_USERS[user] && <ManagerForm id={user} onLogout={() => setUser(null)} />}
     </div>
   );
 }
