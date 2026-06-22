@@ -1246,21 +1246,34 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
                     <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
                     <div className="kpi-grid">
                       {[
-                        { lbl: "Sales",          pw: currentWeekSub.pw_sales || currentWeekSub.pw_kitchen_sales, pyp: currentWeekSub.pyp_sales || currentWeekSub.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}` },
-                        { lbl: "Labor %",        pw: currentWeekSub.pw_labor_pct,       pyp: currentWeekSub.pyp_labor_pct,       fmt: v => `${parseNum(v)}%` },
-                        { lbl: "Transactions",   pw: currentWeekSub.pw_txn_count,       pyp: currentWeekSub.pyp_txn_count,       fmt: v => v },
-                        { lbl: "Avg Basket",     pw: currentWeekSub.pw_avg_basket,      pyp: currentWeekSub.pyp_avg_basket,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
+                        { lbl: "Sales",          pw: currentWeekSub.pw_sales || currentWeekSub.pw_kitchen_sales, pyp: currentWeekSub.pyp_sales || currentWeekSub.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}`, goodDir: "up" },
+                        { lbl: "Labor %",        pw: currentWeekSub.pw_labor_pct,       pyp: currentWeekSub.pyp_labor_pct,       fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
+                        { lbl: "Transactions",   pw: currentWeekSub.pw_txn_count,       pyp: currentWeekSub.pyp_txn_count,       fmt: v => v,                                                                                       goodDir: "up" },
+                        { lbl: "Avg Basket",     pw: currentWeekSub.pw_avg_basket,      pyp: currentWeekSub.pyp_avg_basket,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
                         { lbl: "Top Category",   pw: currentWeekSub.pw_top_cat,         pyp: currentWeekSub.pyp_top_cat,         fmt: v => v },
-                        { lbl: "Food Cost %",    pw: currentWeekSub.pw_food_cost_pct,   pyp: currentWeekSub.pyp_food_cost_pct,   fmt: v => `${parseNum(v)}%` },
-                        { lbl: "Delivery Orders",pw: currentWeekSub.pw_orders,          pyp: currentWeekSub.pyp_orders,          fmt: v => v },
-                        { lbl: "Delivery Sales", pw: currentWeekSub.pw_total_sales,     pyp: currentWeekSub.pyp_total_sales,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; } },
-                        { lbl: "Avg Order",      pw: currentWeekSub.pw_avg_order,       pyp: currentWeekSub.pyp_avg_order,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
-                        { lbl: "Fulfillment %",  pw: currentWeekSub.pw_fulfill,         pyp: currentWeekSub.pyp_fulfill,         fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
-                        { lbl: "Items/Order",    pw: currentWeekSub.pw_items_per_order, pyp: currentWeekSub.pyp_items_per_order, fmt: v => v },
+                        { lbl: "Food Cost %",    pw: currentWeekSub.pw_food_cost_pct,   pyp: currentWeekSub.pyp_food_cost_pct,   fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
+                        { lbl: "Delivery Orders",pw: currentWeekSub.pw_orders,          pyp: currentWeekSub.pyp_orders,          fmt: v => v,                                                                                       goodDir: "up" },
+                        { lbl: "Delivery Sales", pw: currentWeekSub.pw_total_sales,     pyp: currentWeekSub.pyp_total_sales,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; },              goodDir: "up" },
+                        { lbl: "Avg Order",      pw: currentWeekSub.pw_avg_order,       pyp: currentWeekSub.pyp_avg_order,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
+                        { lbl: "Fulfillment %",  pw: currentWeekSub.pw_fulfill,         pyp: currentWeekSub.pyp_fulfill,         fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
+                        { lbl: "Items/Order",    pw: currentWeekSub.pw_items_per_order, pyp: currentWeekSub.pyp_items_per_order, fmt: v => v,                                                                                       goodDir: "up" },
                         { lbl: "Top Item",       pw: currentWeekSub.pw_top_1,           pyp: currentWeekSub.pyp_top_1,           fmt: v => v },
-                        { lbl: "Email 1 Open %", pw: currentWeekSub.pw_email1_open,     pyp: currentWeekSub.pyp_email1_open,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
-                        { lbl: "Email 1 CTR %",  pw: currentWeekSub.pw_email1_ctr,      pyp: currentWeekSub.pyp_email1_ctr,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
-                      ].filter(r => r.pw != null && r.pw !== "").map(r => (
+                        { lbl: "Email 1 Open %", pw: currentWeekSub.pw_email1_open,     pyp: currentWeekSub.pyp_email1_open,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
+                        { lbl: "Email 1 CTR %",  pw: currentWeekSub.pw_email1_ctr,      pyp: currentWeekSub.pyp_email1_ctr,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
+                      ].filter(r => r.pw != null && r.pw !== "").map(r => {
+                        let pctEl = null;
+                        if (r.goodDir && r.pyp != null && r.pyp !== "") {
+                          const pwN = parseNum(r.pw); const pypN = parseNum(r.pyp);
+                          if (!isNaN(pwN) && !isNaN(pypN) && pypN !== 0) {
+                            const pct = ((pwN - pypN) / pypN * 100).toFixed(1);
+                            const delta = pwN - pypN;
+                            const isGood = r.goodDir === "up" ? delta >= 0 : delta <= 0;
+                            const pctColor = delta === 0 ? "var(--ink4)" : isGood ? "var(--green)" : "var(--warn)";
+                            const pctLabel = delta === 0 ? "→ flat" : delta > 0 ? `+${pct}%` : `${pct}%`;
+                            pctEl = <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fontWeight: 600, color: pctColor, marginTop: 4 }}>{pctLabel} vs PY</div>;
+                          }
+                        }
+                        return (
                         <div key={r.lbl} className="kpi">
                           <div className="kpi-lbl">{r.lbl}</div>
                           <div className="kpi-val">{r.fmt(r.pw)}</div>
@@ -1269,8 +1282,10 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
                             <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
                             <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
                           </>}
+                          {pctEl}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
