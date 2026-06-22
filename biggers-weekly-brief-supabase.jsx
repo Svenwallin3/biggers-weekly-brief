@@ -1909,22 +1909,35 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
                   <div className="kpi-grid">
                     {[
-                      { lbl: "Sales", pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}` },
-                      { lbl: "Labor %", pw: s.pw_labor_pct, pyp: s.pyp_labor_pct, fmt: v => `${parseNum(v)}%` },
-                      { lbl: "Transactions", pw: s.pw_txn_count, pyp: s.pyp_txn_count, fmt: v => v },
-                      { lbl: "Avg Basket", pw: s.pw_avg_basket, pyp: s.pyp_avg_basket, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
-                      { lbl: "Avg Items/Sale", pw: s.pw_avg_items, pyp: s.pyp_avg_items, fmt: v => v },
-                      { lbl: "Top Category", pw: s.pw_top_cat, pyp: s.pyp_top_cat, fmt: v => v },
-                      { lbl: "Food Cost %", pw: s.pw_food_cost_pct, pyp: s.pyp_food_cost_pct, fmt: v => `${parseNum(v)}%` },
-                      { lbl: "Delivery Orders", pw: s.pw_orders, pyp: s.pyp_orders, fmt: v => v },
-                      { lbl: "Delivery Sales", pw: s.pw_total_sales, pyp: s.pyp_total_sales, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; } },
-                      { lbl: "Avg Order", pw: s.pw_avg_order, pyp: s.pyp_avg_order, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; } },
-                      { lbl: "Fulfillment %", pw: s.pw_fulfill, pyp: s.pyp_fulfill, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
-                      { lbl: "Items/Order", pw: s.pw_items_per_order, pyp: s.pyp_items_per_order, fmt: v => v },
-                      { lbl: "Top Item", pw: s.pw_top_1, pyp: s.pyp_top_1, fmt: v => v },
-                      { lbl: "Email 1 Open %", pw: s.pw_email1_open, pyp: s.pyp_email1_open, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
-                      { lbl: "Email 1 CTR %", pw: s.pw_email1_ctr, pyp: s.pyp_email1_ctr, fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; } },
-                    ].filter(r => r.pw != null && r.pw !== "").map(r => (
+                      { lbl: "Sales",           pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}`,                    goodDir: "up" },
+                      { lbl: "Labor %",         pw: s.pw_labor_pct,        pyp: s.pyp_labor_pct,        fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
+                      { lbl: "Transactions",    pw: s.pw_txn_count,        pyp: s.pyp_txn_count,        fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Avg Basket",      pw: s.pw_avg_basket,       pyp: s.pyp_avg_basket,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
+                      { lbl: "Avg Items/Sale",  pw: s.pw_avg_items,        pyp: s.pyp_avg_items,        fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Top Category",    pw: s.pw_top_cat,          pyp: s.pyp_top_cat,          fmt: v => v },
+                      { lbl: "Food Cost %",     pw: s.pw_food_cost_pct,    pyp: s.pyp_food_cost_pct,    fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
+                      { lbl: "Delivery Orders", pw: s.pw_orders,           pyp: s.pyp_orders,           fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Delivery Sales",  pw: s.pw_total_sales,      pyp: s.pyp_total_sales,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; },   goodDir: "up" },
+                      { lbl: "Avg Order",       pw: s.pw_avg_order,        pyp: s.pyp_avg_order,        fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
+                      { lbl: "Fulfillment %",   pw: s.pw_fulfill,          pyp: s.pyp_fulfill,          fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
+                      { lbl: "Items/Order",     pw: s.pw_items_per_order,  pyp: s.pyp_items_per_order,  fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Top Item",        pw: s.pw_top_1,            pyp: s.pyp_top_1,            fmt: v => v },
+                      { lbl: "Email 1 Open %",  pw: s.pw_email1_open,      pyp: s.pyp_email1_open,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
+                      { lbl: "Email 1 CTR %",   pw: s.pw_email1_ctr,       pyp: s.pyp_email1_ctr,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
+                    ].filter(r => r.pw != null && r.pw !== "").map(r => {
+                      let pctEl = null;
+                      if (r.goodDir && r.pyp != null && r.pyp !== "") {
+                        const pwN = parseNum(r.pw); const pypN = parseNum(r.pyp);
+                        if (!isNaN(pwN) && !isNaN(pypN) && pypN !== 0) {
+                          const pct = ((pwN - pypN) / pypN * 100).toFixed(1);
+                          const delta = pwN - pypN;
+                          const isGood = r.goodDir === "up" ? delta >= 0 : delta <= 0;
+                          const pctColor = delta === 0 ? "var(--ink4)" : isGood ? "var(--green)" : "var(--warn)";
+                          const pctLabel = delta === 0 ? "→ flat" : delta > 0 ? `+${pct}%` : `${pct}%`;
+                          pctEl = <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fontWeight: 600, color: pctColor, marginTop: 4 }}>{pctLabel} vs PY</div>;
+                        }
+                      }
+                      return (
                       <div key={r.lbl} className="kpi">
                         <div className="kpi-lbl">{r.lbl}</div>
                         <div className="kpi-val">{r.fmt(r.pw)}</div>
@@ -1933,8 +1946,10 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
                           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
                         </>}
+                        {pctEl}
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
