@@ -85,14 +85,23 @@ const MANAGERS = {
 async function getOpenItems(managerId) {
   try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).not("added_by", "eq", "granola").not("added_by", "eq", "telegram").order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
-async function addOpenItem(managerId, itemText, dueDate, addedBy) {
-  try { const { data, error } = await supabase.from("open_items").insert({ manager_id: managerId, item_text: itemText, due_date: dueDate, added_by: addedBy, week_added: WEEK_KEY(), completed: false }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
+async function addOpenItem(managerId, itemText, dueDate, addedBy, taskGroupId) {
+  try { const payload = { manager_id: managerId, item_text: itemText, due_date: dueDate, added_by: addedBy, week_added: WEEK_KEY(), completed: false }; if (taskGroupId) payload.task_group_id = taskGroupId; const { data, error } = await supabase.from("open_items").insert(payload).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
 }
 async function completeOpenItem(itemId) {
-  try { await supabase.from("open_items").update({ completed: true, completed_at: new Date().toISOString() }).eq("id", itemId); } catch (e) { console.error(e); }
+  try {
+    const now = new Date().toISOString();
+    await supabase.from("open_items").update({ completed: true, completed_at: now }).eq("id", itemId);
+    const { data: item } = await supabase.from("open_items").select("task_group_id").eq("id", itemId).single();
+    if (item?.task_group_id) { await supabase.from("open_items").update({ completed: true, completed_at: now }).eq("task_group_id", item.task_group_id).neq("id", itemId); }
+  } catch (e) { console.error(e); }
 }
 async function uncompleteOpenItem(itemId) {
-  try { await supabase.from("open_items").update({ completed: false, completed_at: null }).eq("id", itemId); } catch (e) { console.error(e); }
+  try {
+    await supabase.from("open_items").update({ completed: false, completed_at: null }).eq("id", itemId);
+    const { data: item } = await supabase.from("open_items").select("task_group_id").eq("id", itemId).single();
+    if (item?.task_group_id) { await supabase.from("open_items").update({ completed: false, completed_at: null }).eq("task_group_id", item.task_group_id).neq("id", itemId); }
+  } catch (e) { console.error(e); }
 }
 async function deleteOpenItem(itemId) {
   try { await supabase.from("open_items").delete().eq("id", itemId); } catch (e) { console.error(e); }
@@ -1141,6 +1150,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
                   ) : (
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <div className="oi-text" style={{ flex: 1 }}>{item.item_text}</div>
+                      {item.task_group_id && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, background: "#e0f2fe", color: "#0369a1", borderRadius: 3, padding: "1px 6px", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".05em", flexShrink: 0 }}>Shared</span>}
                       <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
                     </div>
                   )}
@@ -1745,6 +1755,7 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
                   ) : (
                     <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                       <div className="ceo-oi-text" style={{ flex: 1 }}>{item.item_text}</div>
+                      {item.task_group_id && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, background: "#e0f2fe", color: "#0369a1", borderRadius: 3, padding: "1px 6px", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".05em", flexShrink: 0 }}>Shared</span>}
                       <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); setEditDue(item.due_date || ""); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
                     </div>
                   )}
@@ -2085,7 +2096,7 @@ function GranolaQueue({ onApprove }) {
       setItems(data);
       // seed overrides with existing values
       const seed = {};
-      data.forEach(item => { seed[item.id] = { managerId: item.manager_id, dueDate: item.due_date || "" }; });
+      data.forEach(item => { seed[item.id] = { managerId: item.manager_id, dueDate: item.due_date || "", itemText: item.item_text || "", coAssignId: "" }; });
       setOverrides(seed);
       setLoading(false);
     });
@@ -2096,19 +2107,30 @@ function GranolaQueue({ onApprove }) {
   };
 
   const handleApprove = async (item) => {
-    const { managerId, dueDate } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date };
+    const { managerId, dueDate, itemText, coAssignId } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date, itemText: item.item_text, coAssignId: "" };
     setItems(prev => prev.filter(i => i.id !== item.id));
+    const finalText = (itemText && itemText.trim()) ? itemText.trim() : item.item_text;
+    const groupId = coAssignId ? crypto.randomUUID() : null;
+    if (finalText !== item.item_text) { await updateOpenItem(item.id, finalText); }
+    if (groupId) { await supabase.from("open_items").update({ task_group_id: groupId }).eq("id", item.id); }
     await approveGranolaItem(item.id, managerId, dueDate);
+    if (coAssignId) { await addOpenItem(coAssignId, finalText, dueDate || item.due_date, "ceo", groupId); }
     onApprove?.();
   };
 
   const handleAllow = async (item) => {
-    const { managerId, dueDate } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date };
+    const { managerId, dueDate, itemText, coAssignId } = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date, itemText: item.item_text, coAssignId: "" };
     setItems(prev => prev.filter(i => i.id !== item.id));
     await approveGranolaItemVisible(item.id);
-    if (managerId !== item.manager_id || dueDate !== item.due_date) {
-      await supabase.from("open_items").update({ manager_id: managerId, due_date: dueDate || null }).eq("id", item.id);
-    }
+    const finalText = (itemText && itemText.trim()) ? itemText.trim() : item.item_text;
+    const groupId = coAssignId ? crypto.randomUUID() : null;
+    const updates = {};
+    if (managerId !== item.manager_id) updates.manager_id = managerId;
+    if (dueDate !== (item.due_date || "")) updates.due_date = dueDate || null;
+    if (finalText !== item.item_text) updates.item_text = finalText;
+    if (groupId) updates.task_group_id = groupId;
+    if (Object.keys(updates).length > 0) { await supabase.from("open_items").update(updates).eq("id", item.id); }
+    if (coAssignId) { await addOpenItem(coAssignId, finalText, dueDate || item.due_date, "ceo", groupId); }
     onApprove?.();
   };
 
@@ -2127,7 +2149,7 @@ function GranolaQueue({ onApprove }) {
         Pending Your Review — {items.length} pending approval
       </div>
       {items.map(item => {
-        const ov = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date || "" };
+        const ov = overrides[item.id] || { managerId: item.manager_id, dueDate: item.due_date || "", itemText: item.item_text || "", coAssignId: "" };
         const mgrLabel = ov.managerId === "ceo" ? "Sven" : (MANAGERS[ov.managerId]?.label?.split(" ")[0] || OWNERSHIP_USERS[ov.managerId]?.label?.split(" ")[0] || ov.managerId);
         const sourceLabel = item.added_by === "telegram" ? "Telegram" : item.added_by === "ownership_proposal" ? "Partner Proposal" : "Granola";
         const sourceBg = item.added_by === "telegram" ? "#dbeafe" : item.added_by === "ownership_proposal" ? "#d1fae5" : "#fde68a";
@@ -2137,7 +2159,12 @@ function GranolaQueue({ onApprove }) {
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
               <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", padding: "2px 7px", borderRadius: 3, background: sourceBg, color: sourceColor }}>{sourceLabel}</span>
             </div>
-            <div style={{ fontSize: 13, color: "#1c1c1c", lineHeight: 1.4, marginBottom: 8 }}>{item.item_text}</div>
+            <textarea
+              value={ov.itemText}
+              onChange={e => setOverride(item.id, "itemText", e.target.value)}
+              rows={2}
+              style={{ fontSize: 13, color: "#1c1c1c", lineHeight: 1.5, marginBottom: 8, width: "100%", padding: "5px 8px", border: "1px solid #fde68a", borderRadius: 4, fontFamily: "'Source Sans 3', sans-serif", background: "#fff", resize: "vertical", outline: "none", boxSizing: "border-box" }}
+            />
             <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Assign to:</span>
               <select value={ov.managerId} onChange={e => setOverride(item.id, "managerId", e.target.value)} style={inputStyle}>
@@ -2153,6 +2180,19 @@ function GranolaQueue({ onApprove }) {
               </select>
               <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Due:</span>
               <input type="date" value={ov.dueDate} onChange={e => setOverride(item.id, "dueDate", e.target.value)} style={{ ...inputStyle, padding: "2px 4px" }} />
+              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", textTransform: "uppercase", letterSpacing: ".08em" }}>Also assign to:</span>
+              <select value={ov.coAssignId} onChange={e => setOverride(item.id, "coAssignId", e.target.value)} style={inputStyle}>
+                <option value="">— none —</option>
+                <option value="ceo">Sven (CEO)</option>
+                {Object.entries(MANAGERS).map(([id, m]) => (
+                  <option key={id} value={id}>{m.label.split(" ")[0]}</option>
+                ))}
+                <optgroup label="Ownership">
+                  {Object.entries(OWNERSHIP_USERS).map(([id, u]) => (
+                    <option key={id} value={id}>{u.label.split(" ")[0]}</option>
+                  ))}
+                </optgroup>
+              </select>
               <button onClick={() => handleApprove(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#1c1c1c", color: "#fff", border: "none", borderRadius: 4, cursor: "pointer" }}>Approve</button>
               <button onClick={() => handleAllow(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#1c1c1c", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Allow</button>
               <button onClick={() => handleDecline(item)} style={{ fontSize: 11, padding: "3px 10px", background: "#fff", color: "#b45309", border: "1px solid #b45309", borderRadius: 4, cursor: "pointer" }}>Decline</button>
@@ -2178,6 +2218,7 @@ function CEOTaskList({ onConvertToThread, refreshKey }) {
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
   const [editDue, setEditDue] = useState("");
+  const [newCoAssign, setNewCoAssign] = useState("");
   const today = new Date().toISOString().split("T")[0];
 
   useEffect(() => { (async () => { setLoading(true); setItems(await getOpenItems("ceo")); setLoading(false); })(); }, [refreshKey]);
@@ -2197,8 +2238,13 @@ function CEOTaskList({ onConvertToThread, refreshKey }) {
     if (!newText.trim()) { setAddErr("Enter a task."); return; }
     if (!newDue) { setAddErr("Set a due date."); return; }
     setAdding(true); setAddErr("");
-    const item = await addOpenItem("ceo", newText.trim(), newDue, "ceo");
-    if (item) { setItems(prev => [...prev, item]); setNewText(""); setNewDue(""); }
+    const groupId = newCoAssign ? crypto.randomUUID() : null;
+    const item = await addOpenItem("ceo", newText.trim(), newDue, "ceo", groupId);
+    if (item) {
+      setItems(prev => [...prev, item]);
+      if (newCoAssign) { await addOpenItem(newCoAssign, newText.trim(), newDue, "ceo", groupId); }
+      setNewText(""); setNewDue(""); setNewCoAssign("");
+    }
     setAdding(false);
   };
   const handleDelete = async (itemId) => { await deleteOpenItem(itemId); setItems(prev => prev.filter(i => i.id !== itemId)); };
@@ -2240,6 +2286,7 @@ function CEOTaskList({ onConvertToThread, refreshKey }) {
                 ) : (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <div className="ceo-oi-text" style={{ flex: 1 }}>{item.item_text}</div>
+                    {item.task_group_id && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, background: "#e0f2fe", color: "#0369a1", borderRadius: 3, padding: "1px 6px", fontWeight: 600, textTransform: "uppercase", letterSpacing: ".05em", flexShrink: 0 }}>Shared</span>}
                     <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); setEditDue(item.due_date || ""); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
                   </div>
                 )}
@@ -2256,6 +2303,16 @@ function CEOTaskList({ onConvertToThread, refreshKey }) {
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Due Date</label>
             <input type="date" value={newDue} min={today} onChange={e => { setNewDue(e.target.value); setAddErr(""); }} style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink)", background: "#fff", outline: "none" }} />
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <label style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)" }}>Co-assign to</label>
+            <select value={newCoAssign} onChange={e => setNewCoAssign(e.target.value)} style={{ padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink)", background: "#fff", outline: "none" }}>
+              <option value="">— none —</option>
+              {Object.entries(MANAGERS).map(([id, m]) => <option key={id} value={id}>{m.label.split(" ")[0]}</option>)}
+              <optgroup label="Ownership">
+                {Object.entries(OWNERSHIP_USERS).map(([id, u]) => <option key={id} value={id}>{u.label.split(" ")[0]}</option>)}
+              </optgroup>
+            </select>
           </div>
           <button className="oi-add-btn" onClick={handleAdd} disabled={adding}>{adding ? "Adding..." : "Add"}</button>
         </div>
