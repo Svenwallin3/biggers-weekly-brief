@@ -3431,27 +3431,49 @@ function OwnershipDashboard({ userId, onLogout }) {
   const user = OWNERSHIP_USERS[userId];
   const otherPartnerId = Object.keys(OWNERSHIP_USERS).find(id => id !== userId);
   const otherPartner = OWNERSHIP_USERS[otherPartnerId];
+  const WEEK_OPTIONS = getPastWeekKeys(12);
 
+  // ── Tab state ────────────────────────────────────────────────────────────────
+  const [tab, setTab] = useState("openitems");
+
+  // ── Action Items state ───────────────────────────────────────────────────────
   const [myItems, setMyItems] = useState([]);
   const [allMgrItems, setAllMgrItems] = useState({});
-  const [loading, setLoading] = useState(true);
+  const [oiLoading, setOiLoading] = useState(true);
   const [mgrExpanded, setMgrExpanded] = useState(null);
-
   const [myNewText, setMyNewText] = useState("");
   const [myNewDue, setMyNewDue] = useState("");
   const [myNewErr, setMyNewErr] = useState("");
-
   const [mgrNewText, setMgrNewText] = useState({});
   const [mgrNewDue, setMgrNewDue] = useState({});
   const [mgrNewErr, setMgrNewErr] = useState({});
-
   const [proposeText, setProposeText] = useState("");
   const [proposeDue, setProposeDue] = useState("");
   const [proposeOpen, setProposeOpen] = useState(false);
   const [proposeErr, setProposeErr] = useState("");
 
+  // ── Brief Submissions state ──────────────────────────────────────────────────
+  const [selectedWeek, setSelectedWeek] = useState(WEEK_OPTIONS[0].key);
+  const [selectedWeekLabel, setSelectedWeekLabel] = useState(WEEK_OPTIONS[0].label);
+  const [subs, setSubs] = useState({});
+  const [subsLoading, setSubsLoading] = useState(false);
+  const [ceoNotes, setCeoNotes] = useState({});
+  const [noteSaved, setNoteSaved] = useState({});
+
+  // ── Ownership Strategy state ─────────────────────────────────────────────────
+  const [threads, setThreads] = useState([]);
+  const [threadsLoading, setThreadsLoading] = useState(true);
+  const [addThreadOpen, setAddThreadOpen] = useState(false);
+  const [newThread, setNewThread] = useState({ title: "", description: "", openQuestions: "", horizon: "long_term" });
+  const [addingThread, setAddingThread] = useState(false);
+  const [addThreadErr, setAddThreadErr] = useState("");
+  const [pausedOpen, setPausedOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [convertModal, setConvertModal] = useState(null);
+
   const today = new Date().toISOString().split("T")[0];
 
+  // ── Load data ────────────────────────────────────────────────────────────────
   useEffect(() => {
     logDashboardAccess(userId);
     (async () => {
@@ -3460,22 +3482,38 @@ function OwnershipDashboard({ userId, onLogout }) {
       const mgrResult = {};
       for (const id of Object.keys(MANAGERS)) mgrResult[id] = await getOpenItems(id);
       setAllMgrItems(mgrResult);
-      setLoading(false);
+      setOiLoading(false);
     })();
+    // load ceo notes for brief submissions
+    (async () => {
+      const result = {};
+      for (const id of Object.keys(MANAGERS)) { const n = await getCEONote(id); result[id] = n ? (n.note_text || "") : ""; }
+      setCeoNotes(result);
+    })();
+    // load threads
+    (async () => { setThreadsLoading(true); setThreads(await getStrategicThreads()); setThreadsLoading(false); })();
   }, [userId]);
 
+  useEffect(() => {
+    (async () => {
+      setSubsLoading(true);
+      const data = await getAllForWeek(selectedWeek);
+      setSubs(data);
+      setSubsLoading(false);
+    })();
+  }, [selectedWeek]);
+
+  // ── Action Items handlers ────────────────────────────────────────────────────
   const handleAddMyTask = async () => {
     if (!myNewText.trim()) { setMyNewErr("Enter a task."); return; }
     if (!myNewDue) { setMyNewErr("Set a due date."); return; }
     const item = await addOpenItem(userId, myNewText.trim(), myNewDue, "ceo");
     if (item) { setMyItems(prev => [...prev, item]); setMyNewText(""); setMyNewDue(""); setMyNewErr(""); }
   };
-
   const handleCompleteMyTask = async (item) => {
     await completeOpenItem(item.id);
     setMyItems(prev => prev.map(i => i.id === item.id ? { ...i, completed: true, completed_at: new Date().toISOString() } : i));
   };
-
   const handleAddMgrTask = async (managerId) => {
     const text = (mgrNewText[managerId] || "").trim();
     const due = mgrNewDue[managerId] || "";
@@ -3489,7 +3527,6 @@ function OwnershipDashboard({ userId, onLogout }) {
       setMgrNewErr(p => ({ ...p, [managerId]: "" }));
     }
   };
-
   const handleProposeForPartner = async () => {
     if (!proposeText.trim()) { setProposeErr("Enter a task."); return; }
     if (!proposeDue) { setProposeErr("Set a due date."); return; }
@@ -3497,9 +3534,92 @@ function OwnershipDashboard({ userId, onLogout }) {
     if (item) { setProposeText(""); setProposeDue(""); setProposeOpen(false); setProposeErr(""); }
   };
 
-  if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
+  // ── Brief Submissions handlers ───────────────────────────────────────────────
+  const handleWeekChange = (e) => {
+    const opt = WEEK_OPTIONS.find(w => w.key === e.target.value);
+    setSelectedWeek(opt.key); setSelectedWeekLabel(opt.label);
+  };
+  const handleSaveCEONote = async (managerId) => {
+    const text = ceoNotes[managerId] || "";
+    await supabase.from("ceo_notes").upsert({ manager_id: managerId, note_text: text, dismissed: false, updated_at: new Date().toISOString() }, { onConflict: "manager_id" });
+    setNoteSaved(p => ({ ...p, [managerId]: true }));
+    setTimeout(() => setNoteSaved(p => ({ ...p, [managerId]: false })), 2000);
+  };
+
+  // ── Ownership Strategy handlers ──────────────────────────────────────────────
+  const handleThreadStatus = async (id, status) => {
+    await updateStrategicThread(id, { status });
+    setThreads(prev => prev.map(t => t.id === id ? { ...t, status, updated_at: new Date().toISOString() } : t));
+  };
+  const handleThreadUpdated = (id, patch) => {
+    setThreads(prev => prev.map(t => t.id === id ? { ...t, ...patch, updated_at: new Date().toISOString() } : t));
+  };
+  const handleAddThread = async () => {
+    if (!newThread.title.trim()) { setAddThreadErr("Title is required."); return; }
+    setAddingThread(true); setAddThreadErr("");
+    const t = await addStrategicThread(newThread.title.trim(), newThread.description.trim(), newThread.openQuestions.trim(), newThread.horizon);
+    if (t) { setThreads(prev => [t, ...prev]); setNewThread({ title: "", description: "", openQuestions: "", horizon: "long_term" }); setAddThreadOpen(false); }
+    setAddingThread(false);
+  };
+  const handleDeleteThread = async (id) => {
+    await deleteStrategicThread(id);
+    setThreads(prev => prev.filter(t => t.id !== id));
+  };
+  const handleAcceptThread = async (id, draft) => {
+    await updateStrategicThread(id, { title: draft.title, description: draft.description || null, open_questions: draft.open_questions || null, horizon: draft.horizon, status: "active" });
+    setThreads(prev => prev.map(t => t.id === id ? { ...t, ...draft, status: "active", updated_at: new Date().toISOString() } : t));
+  };
+  const handleConvertThreadToTask = async () => {
+    if (!convertModal) return;
+    const { threadId, taskText, assigneeId, dueDate } = convertModal;
+    if (!taskText.trim()) return;
+    const item = await addOpenItem(assigneeId, taskText.trim(), dueDate || null, "ceo");
+    if (item) {
+      await updateStrategicThread(threadId, { status: "closed" });
+      setThreads(prev => prev.map(t => t.id === threadId ? { ...t, status: "closed", updated_at: new Date().toISOString() } : t));
+    }
+    setConvertModal(null);
+  };
+  const handleExportThreadsMD = async () => {
+    const allNotesByThread = await Promise.all(threads.map(t => getThreadNotes(t.id).then(ns => ({ threadId: t.id, notes: ns }))));
+    const noteMap = Object.fromEntries(allNotesByThread.map(x => [x.threadId, x.notes]));
+    const fmtD = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    const fmtDT = iso => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    const TYPE_ICON = { question: "❓", decision: "✅", note: "📋" };
+    let md = `# Biggers Market — Ownership Strategy Threads\n*Exported ${fmtD(new Date().toISOString())}*\n\n`;
+    for (const t of threads) {
+      md += `---\n\n## ${t.title}\n`;
+      md += `**Status:** ${t.status.charAt(0).toUpperCase() + t.status.slice(1)}  ·  **Horizon:** ${t.horizon === "near_term" ? "Near-term" : "Long-term"}\n\n`;
+      if (t.description) md += `**Context:** ${t.description}\n\n`;
+      const allNotes = noteMap[t.id] || [];
+      const topics = allNotes.filter(n => !n.parent_id);
+      const repliesByTopic = allNotes.reduce((acc, n) => { if (n.parent_id) { (acc[n.parent_id] = acc[n.parent_id] || []).push(n); } return acc; }, {});
+      if (topics.length > 0) {
+        md += `### Knowledge Log\n\n`;
+        for (const n of topics) {
+          const icon = TYPE_ICON[n.note_type] || "•";
+          const typeLabel = n.note_type === "question" ? (n.resolved ? "Question — answered" : "Question — open") : n.note_type === "decision" ? "Decision" : "Note";
+          md += `**${icon} ${typeLabel}** — ${fmtDT(n.created_at)}\n${n.note_text}\n`;
+          if (n.resolved && n.resolved_answer) md += `> ✓ **Answer:** ${n.resolved_answer}\n`;
+          const replies = repliesByTopic[n.id] || [];
+          for (const r of replies) md += `  > ↳ ${fmtDT(r.created_at)}: ${r.note_text}\n`;
+          md += "\n";
+        }
+      }
+      if (t.last_advisor_note) md += `### Advisor Note\n${t.last_advisor_note}\n\n`;
+    }
+    const blob = new Blob([md], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a"); a.href = url; a.download = `biggers-strategy-${new Date().toISOString().slice(0,10)}.md`; a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const activeMyItems = myItems.filter(i => !i.completed);
+  const statusLabel = { active: "Active", paused: "Paused", complete: "Complete", cancelled: "Cancelled", closed: "Closed", pending: "Pending" };
+  const pendingThreads  = threads.filter(t => t.status === "pending");
+  const activeThreads   = threads.filter(t => t.status === "active");
+  const pausedThreads   = threads.filter(t => t.status === "paused");
+  const archivedThreads = threads.filter(t => ["complete","cancelled","closed"].includes(t.status));
 
   return (
     <div className="screen"><div className="wrap-wide">
@@ -3511,98 +3631,279 @@ function OwnershipDashboard({ userId, onLogout }) {
         <button className="logout-hdr" onClick={onLogout}>Sign out</button>
       </div>
 
-      {/* ── My Tasks ── */}
-      <div className="sec">
-        <div className="sec-head">
-          <div className="sec-num" style={{ background: "var(--accent)" }}>✓</div>
-          <div><div className="sec-title">Your Action Items</div></div>
-        </div>
-        {activeMyItems.length === 0 && <div className="empty">No open tasks.</div>}
-        {activeMyItems.map(item => {
-          const overdue = item.due_date && item.due_date < today;
-          return (
-            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
-              <input type="checkbox" checked={false} onChange={() => handleCompleteMyTask(item)} style={{ marginTop: 3, cursor: "pointer" }} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 14, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
-                {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
-              </div>
-            </div>
-          );
-        })}
-        {/* Add my task */}
-        <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-          <input style={{ flex: 1, minWidth: 160, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder="Add a task for yourself..." value={myNewText} onChange={e => setMyNewText(e.target.value)} onKeyDown={e => e.key === "Enter" && handleAddMyTask()} />
-          <input type="date" style={{ fontSize: 12, padding: "6px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={myNewDue} onChange={e => setMyNewDue(e.target.value)} />
-          <button className="btn" style={{ padding: "6px 14px" }} onClick={handleAddMyTask}>Add</button>
-        </div>
-        {myNewErr && <div className="err" style={{ marginTop: 4 }}>{myNewErr}</div>}
-
-        {/* Propose for other partner */}
-        <div style={{ marginTop: 16, borderTop: "1px dashed var(--border)", paddingTop: 14 }}>
-          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 8 }}>
-            Propose a task for {otherPartner.label.split(" ")[0]} — goes to Sven for approval
-          </div>
-          {!proposeOpen ? (
-            <button onClick={() => setProposeOpen(true)} style={{ fontSize: 12, padding: "5px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "var(--ink3)", cursor: "pointer" }}>
-              + Propose task for {otherPartner.label.split(" ")[0]}
-            </button>
-          ) : (
-            <div>
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-                <input style={{ flex: 1, minWidth: 160, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder={`Task for ${otherPartner.label.split(" ")[0]}...`} value={proposeText} onChange={e => setProposeText(e.target.value)} />
-                <input type="date" style={{ fontSize: 12, padding: "6px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={proposeDue} onChange={e => setProposeDue(e.target.value)} />
-                <button className="btn" style={{ padding: "6px 14px" }} onClick={handleProposeForPartner}>Submit</button>
-                <button onClick={() => { setProposeOpen(false); setProposeErr(""); }} style={{ fontSize: 12, padding: "5px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "var(--ink3)", cursor: "pointer" }}>Cancel</button>
-              </div>
-              {proposeErr && <div className="err" style={{ marginTop: 4 }}>{proposeErr}</div>}
-            </div>
-          )}
-        </div>
+      <div className="dash-tabs">
+        {[["openitems","Action Items"],["submissions","Brief Submissions"],["strategy","Ownership Strategy"]].map(([k, l]) => (
+          <button key={k} className={`tab${tab === k ? " on" : ""}`} onClick={() => setTab(k)}>{l}</button>
+        ))}
       </div>
 
-      {/* ── Manager Action Items ── */}
-      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
-      {Object.keys(MANAGERS).map(id => {
-        const mgr = MANAGERS[id];
-        const items = allMgrItems[id] || [];
-        const active = items.filter(i => !i.completed);
-        const isOpen = mgrExpanded === id;
-        return (
-          <div key={id} className="mgr-collapse">
-            <div className="mgr-collapse-head" onClick={() => setMgrExpanded(isOpen ? null : id)}>
-              <div>
-                <div className="mgr-collapse-name">{mgr.label}</div>
-                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{mgr.role}</div>
+      {/* ══ ACTION ITEMS TAB ══ */}
+      {tab === "openitems" && (
+        <div>
+          {/* My Tasks */}
+          <div className="sec">
+            <div className="sec-head">
+              <div className="sec-num" style={{ background: "var(--accent)" }}>✓</div>
+              <div><div className="sec-title">Your Action Items</div></div>
+            </div>
+            {activeMyItems.length === 0 && <div className="empty">No open tasks.</div>}
+            {activeMyItems.map(item => {
+              const overdue = item.due_date && item.due_date < today;
+              return (
+                <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--border)" }}>
+                  <input type="checkbox" checked={false} onChange={() => handleCompleteMyTask(item)} style={{ marginTop: 3, cursor: "pointer" }} />
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 14, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
+                    {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                  </div>
+                </div>
+              );
+            })}
+            <div style={{ marginTop: 14, display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+              <input style={{ flex: 1, minWidth: 160, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder="Add a task for yourself..." value={myNewText} onChange={e => setMyNewText(e.target.value)} onKeyDown={e => e.key === "Enter" && handleAddMyTask()} />
+              <input type="date" style={{ fontSize: 12, padding: "6px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={myNewDue} onChange={e => setMyNewDue(e.target.value)} />
+              <button className="btn" style={{ padding: "6px 14px" }} onClick={handleAddMyTask}>Add</button>
+            </div>
+            {myNewErr && <div className="err" style={{ marginTop: 4 }}>{myNewErr}</div>}
+            {/* Propose for other partner */}
+            <div style={{ marginTop: 16, borderTop: "1px dashed var(--border)", paddingTop: 14 }}>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 8 }}>
+                Propose a task for {otherPartner.label.split(" ")[0]} — goes to Sven for approval
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <span className="mgr-collapse-count">{active.length} open</span>
-                <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{isOpen ? "▲" : "▼"}</span>
+              {!proposeOpen ? (
+                <button onClick={() => setProposeOpen(true)} style={{ fontSize: 12, padding: "5px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "var(--ink3)", cursor: "pointer" }}>
+                  + Propose task for {otherPartner.label.split(" ")[0]}
+                </button>
+              ) : (
+                <div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                    <input style={{ flex: 1, minWidth: 160, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder={`Task for ${otherPartner.label.split(" ")[0]}...`} value={proposeText} onChange={e => setProposeText(e.target.value)} />
+                    <input type="date" style={{ fontSize: 12, padding: "6px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={proposeDue} onChange={e => setProposeDue(e.target.value)} />
+                    <button className="btn" style={{ padding: "6px 14px" }} onClick={handleProposeForPartner}>Submit</button>
+                    <button onClick={() => { setProposeOpen(false); setProposeErr(""); }} style={{ fontSize: 12, padding: "5px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "var(--ink3)", cursor: "pointer" }}>Cancel</button>
+                  </div>
+                  {proposeErr && <div className="err" style={{ marginTop: 4 }}>{proposeErr}</div>}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Manager Action Items */}
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Manager Action Items</div>
+          {oiLoading ? <div className="empty">Loading...</div> : Object.keys(MANAGERS).map(id => {
+            const mgr = MANAGERS[id];
+            const items = allMgrItems[id] || [];
+            const active = items.filter(i => !i.completed);
+            const isOpen = mgrExpanded === id;
+            return (
+              <div key={id} className="mgr-collapse">
+                <div className="mgr-collapse-head" onClick={() => setMgrExpanded(isOpen ? null : id)}>
+                  <div>
+                    <div className="mgr-collapse-name">{mgr.label}</div>
+                    <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", marginTop: 2 }}>{mgr.role}</div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <span className="mgr-collapse-count">{active.length} open</span>
+                    <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{isOpen ? "▲" : "▼"}</span>
+                  </div>
+                </div>
+                {isOpen && (
+                  <div className="mgr-collapse-body">
+                    {active.length === 0 && <div className="empty" style={{ padding: "10px 16px" }}>No open tasks.</div>}
+                    {active.map(item => {
+                      const overdue = item.due_date && item.due_date < today;
+                      return (
+                        <div key={item.id} style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)" }}>
+                          <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
+                          {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                        </div>
+                      );
+                    })}
+                    <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
+                      <input style={{ flex: 1, minWidth: 140, fontSize: 12, padding: "4px 7px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder="Add task..." value={mgrNewText[id] || ""} onChange={e => setMgrNewText(p => ({ ...p, [id]: e.target.value }))} onKeyDown={e => e.key === "Enter" && handleAddMgrTask(id)} />
+                      <input type="date" style={{ fontSize: 11, padding: "4px 5px", border: "1px solid var(--border)", borderRadius: 4 }} value={mgrNewDue[id] || ""} onChange={e => setMgrNewDue(p => ({ ...p, [id]: e.target.value }))} />
+                      <button className="btn" style={{ padding: "5px 12px", fontSize: 11 }} onClick={() => handleAddMgrTask(id)}>Add</button>
+                    </div>
+                    {mgrNewErr[id] && <div className="err" style={{ padding: "0 16px 8px" }}>{mgrNewErr[id]}</div>}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ══ BRIEF SUBMISSIONS TAB ══ */}
+      {tab === "submissions" && (
+        <div>
+          <div className="week-selector">
+            <span className="week-selector-label">Viewing week of</span>
+            <select value={selectedWeek} onChange={handleWeekChange}>
+              {WEEK_OPTIONS.map((w, i) => <option key={w.key} value={w.key}>{w.label}{i === 0 ? " (current)" : ""}</option>)}
+            </select>
+          </div>
+          {subsLoading ? <div className="empty">Loading submissions...</div> : (
+            <div>{Object.keys(MANAGERS).map(id => (
+              <MgrBriefCard key={id} id={id} sub={subs[id]} selectedWeek={selectedWeek}
+                ceoNotes={ceoNotes} setCeoNotes={setCeoNotes}
+                noteSaved={noteSaved} handleSaveCEONote={handleSaveCEONote} />
+            ))}</div>
+          )}
+        </div>
+      )}
+
+      {/* ══ OWNERSHIP STRATEGY TAB ══ */}
+      {tab === "strategy" && (() => {
+        return (
+          <div>
+            <PendingThreadNotesQueue />
+
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
+              <div>
+                <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, fontWeight: 700, color: "var(--ink)" }}>Ownership Strategy</div>
+                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", marginTop: 3 }}>Strategic threads — feed the Wednesday ownership agenda. Keep under ~10 active.</div>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <button className="tn-csv-btn" onClick={handleExportThreadsMD} title="Export all threads as Markdown">↓ Export</button>
+                <button className="st-add-btn" onClick={() => { setAddThreadOpen(o => !o); setAddThreadErr(""); }}>{addThreadOpen ? "Cancel" : "+ Add Thread"}</button>
               </div>
             </div>
-            {isOpen && (
-              <div className="mgr-collapse-body">
-                {active.length === 0 && <div className="empty" style={{ padding: "10px 16px" }}>No open tasks.</div>}
-                {active.map(item => {
-                  const overdue = item.due_date && item.due_date < today;
-                  return (
-                    <div key={item.id} style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)" }}>
-                      <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
-                      {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
-                    </div>
-                  );
-                })}
-                <div style={{ padding: "10px 16px", borderTop: "1px solid var(--border)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-end" }}>
-                  <input style={{ flex: 1, minWidth: 140, fontSize: 12, padding: "4px 7px", border: "1px solid var(--border)", borderRadius: 4 }} placeholder="Add task..." value={mgrNewText[id] || ""} onChange={e => setMgrNewText(p => ({ ...p, [id]: e.target.value }))} onKeyDown={e => e.key === "Enter" && handleAddMgrTask(id)} />
-                  <input type="date" style={{ fontSize: 11, padding: "4px 5px", border: "1px solid var(--border)", borderRadius: 4 }} value={mgrNewDue[id] || ""} onChange={e => setMgrNewDue(p => ({ ...p, [id]: e.target.value }))} />
-                  <button className="btn" style={{ padding: "5px 12px", fontSize: 11 }} onClick={() => handleAddMgrTask(id)}>Add</button>
+
+            {addThreadOpen && (
+              <div className="st-add-panel">
+                <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "#6b4fbb", marginBottom: 14, fontWeight: 500 }}>New Strategic Thread</div>
+                {addThreadErr && <div style={{ color: "var(--warn)", fontSize: 12, marginBottom: 8 }}>{addThreadErr}</div>}
+                <input className="st-input" placeholder="Thread title" value={newThread.title} onChange={e => { setNewThread(p => ({ ...p, title: e.target.value })); setAddThreadErr(""); }} />
+                <textarea className="st-textarea" placeholder="Description / context (optional)" value={newThread.description} onChange={e => setNewThread(p => ({ ...p, description: e.target.value }))} />
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#8a7ab0", textTransform: "uppercase", letterSpacing: ".08em" }}>Horizon</span>
+                    <select value={newThread.horizon} onChange={e => setNewThread(p => ({ ...p, horizon: e.target.value }))} style={{ padding: "6px 10px", border: "1px solid #c4b5e8", borderRadius: 4, fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: "var(--ink)", background: "#fff" }}>
+                      <option value="long_term">Long-term (months to years)</option>
+                      <option value="near_term">Near-term (weeks to months)</option>
+                    </select>
+                  </div>
+                  <button className="btn" style={{ background: "#6b4fbb" }} onClick={handleAddThread} disabled={addingThread}>{addingThread ? "Adding…" : "Add Thread"}</button>
                 </div>
-                {mgrNewErr[id] && <div className="err" style={{ padding: "0 16px 8px" }}>{mgrNewErr[id]}</div>}
+              </div>
+            )}
+
+            {threadsLoading ? <div className="empty">Loading threads...</div> : (
+              <div>
+                {/* Pending */}
+                {pendingThreads.length > 0 && (
+                  <div style={{ marginBottom: 24 }}>
+                    <div className="st-group-header" style={{ background: "#fffbeb", borderColor: "#fde68a" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="st-group-label" style={{ color: "#92400e" }}>Pending Review</span>
+                        <span className="st-group-count">{pendingThreads.length}</span>
+                      </div>
+                    </div>
+                    {pendingThreads.map(t => (
+                      <PendingThreadCard key={t.id} thread={t}
+                        onAccept={(draft) => handleAcceptThread(t.id, draft)}
+                        onDelete={() => handleDeleteThread(t.id)} />
+                    ))}
+                  </div>
+                )}
+
+                {/* Active */}
+                {activeThreads.length > 0 && (
+                  <div style={{ marginBottom: 24 }}>
+                    <div className="st-group-header">
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="st-group-label">Active</span>
+                        <span className="st-group-count">{activeThreads.length} thread{activeThreads.length !== 1 ? "s" : ""}</span>
+                      </div>
+                    </div>
+                    {activeThreads.map(t => (
+                      <StrategyThreadCard key={t.id} thread={t}
+                        onStatusChange={handleThreadStatus}
+                        onThreadUpdated={handleThreadUpdated}
+                        onConvert={(id, title) => setConvertModal({ threadId: id, threadTitle: title, taskText: title, assigneeId: "ceo", dueDate: "" })}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Paused */}
+                {pausedThreads.length > 0 && (
+                  <div style={{ marginBottom: 24 }}>
+                    <div className="st-group-header" onClick={() => setPausedOpen(o => !o)} style={{ cursor: "pointer" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="st-group-label">Paused</span>
+                        <span className="st-group-count">{pausedThreads.length}</span>
+                      </div>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink4)" }}>{pausedOpen ? "▲" : "▼"}</span>
+                    </div>
+                    {pausedOpen && pausedThreads.map(t => (
+                      <StrategyThreadCard key={t.id} thread={t}
+                        onStatusChange={handleThreadStatus}
+                        onThreadUpdated={handleThreadUpdated}
+                        onConvert={(id, title) => setConvertModal({ threadId: id, threadTitle: title, taskText: title, assigneeId: "ceo", dueDate: "" })}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {/* Archive */}
+                {archivedThreads.length > 0 && (
+                  <div>
+                    <div className="st-group-header" onClick={() => setArchiveOpen(o => !o)} style={{ cursor: "pointer" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <span className="st-group-label">Archive</span>
+                        <span className="st-group-count">{archivedThreads.length}</span>
+                      </div>
+                      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink4)" }}>{archiveOpen ? "▲" : "▼"}</span>
+                    </div>
+                    {archiveOpen && archivedThreads.map(t => (
+                      <div key={t.id} className="st-archived-card">
+                        <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                          <div style={{ flex: 1 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 3 }}>
+                              <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 15, fontWeight: 700, color: "var(--ink3)" }}>{t.title}</div>
+                              <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, padding: "2px 7px", borderRadius: 3, background: t.status === "complete" ? "#dbeafe" : "#f3f4f6", color: t.status === "complete" ? "#1d4ed8" : "#6b7280", textTransform: "uppercase", letterSpacing: ".06em" }}>{statusLabel[t.status] || t.status}</span>
+                            </div>
+                            {t.description && <div style={{ fontSize: 13, color: "var(--ink3)", marginTop: 6, lineHeight: 1.5 }}>{t.description}</div>}
+                          </div>
+                          <button className="st-btn st-btn-open" style={{ flexShrink: 0 }} onClick={() => handleThreadStatus(t.id, "active")}>Reactivate</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {activeThreads.length === 0 && pendingThreads.length === 0 && pausedThreads.length === 0 && (
+                  <div className="empty">No active threads. Add one above.</div>
+                )}
+              </div>
+            )}
+
+            {/* Convert thread → task modal */}
+            {convertModal && (
+              <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+                <div style={{ background: "#fff", borderRadius: 8, padding: 28, maxWidth: 440, width: "100%", boxShadow: "0 8px 32px rgba(0,0,0,.2)" }}>
+                  <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "#6b4fbb", marginBottom: 14 }}>Convert Thread to Task</div>
+                  <div style={{ fontSize: 13, color: "var(--ink3)", marginBottom: 12 }}>Thread: <strong>{convertModal.threadTitle}</strong></div>
+                  <input style={{ width: "100%", fontSize: 13, padding: "7px 9px", border: "1px solid var(--border)", borderRadius: 4, marginBottom: 10, boxSizing: "border-box" }} placeholder="Task description" value={convertModal.taskText} onChange={e => setConvertModal(p => ({ ...p, taskText: e.target.value }))} />
+                  <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
+                    <select value={convertModal.assigneeId} onChange={e => setConvertModal(p => ({ ...p, assigneeId: e.target.value }))} style={{ fontSize: 12, padding: "5px 8px", border: "1px solid var(--border)", borderRadius: 4 }}>
+                      <option value="ceo">Sven (CEO)</option>
+                      {Object.entries(MANAGERS).map(([id, m]) => <option key={id} value={id}>{m.label.split(" ")[0]}</option>)}
+                    </select>
+                    <input type="date" style={{ fontSize: 12, padding: "5px 6px", border: "1px solid var(--border)", borderRadius: 4 }} value={convertModal.dueDate} onChange={e => setConvertModal(p => ({ ...p, dueDate: e.target.value }))} />
+                  </div>
+                  <div style={{ display: "flex", gap: 10 }}>
+                    <button className="btn" style={{ flex: 1, background: "#6b4fbb" }} onClick={handleConvertThreadToTask}>Create Task</button>
+                    <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => setConvertModal(null)}>Cancel</button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
         );
-      })}
+      })()}
+
     </div></div>
   );
 }
