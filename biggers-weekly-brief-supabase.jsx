@@ -1106,7 +1106,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
             <div className="oi-screen-title">{mgrLabel}</div>
             <div className="oi-screen-sub">Action Items / Tasks</div>
           </div>
-          <button className="logout-form" onClick={onDone}>{isBriefDay() && !alreadySubmitted ? "Go to Brief →" : "Done"}</button>
+          <button className="logout-form" onClick={onDone}>{!alreadySubmitted ? "Go to Brief →" : "Done"}</button>
         </div>
 
         {devFocus && (
@@ -1377,7 +1377,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
   const [currentWeekSub, setCurrentWeekSub] = useState(null);
   const [prevSubData, setPrevSubData] = useState(null);
   const showMonthly = !!qs.monthly && isFirstMonday();
-  const briefAllowed = previewMode ? true : isBriefDay();
+  const briefAllowed = previewMode ? true : (isBriefDay() || !alreadySubmitted);
 
   useEffect(() => {
     const needsPrev = (qs.cohorts && qs.cohorts.length > 0) || (qs.kpis && qs.kpis.some(k => k.autoNet)) || qs.kpiPeriod === "prior_week";
