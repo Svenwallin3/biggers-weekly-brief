@@ -69,7 +69,7 @@ const priorWeekOf = (weekKey) => { const mon = mondayOfWeekKey(weekKey); if (!mo
 
 const CEO_PIN = "9999";
 const OWNERSHIP_USERS = {
-  andrew: { pin: "9997", label: "Andrew Kameron", role: "Ownership Partner", color: "#2d4a1e" },
+  andrew: { pin: "9997", label: "Andrew Cameron", role: "Ownership Partner", color: "#2d4a1e" },
   wells:  { pin: "9998", label: "Wells Struble",  role: "Ownership Partner", color: "#1e2d4a" },
 };
 const MANAGERS = {
