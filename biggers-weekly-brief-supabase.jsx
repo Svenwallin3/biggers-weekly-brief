@@ -83,7 +83,7 @@ const MANAGERS = {
 
 // ── SUPABASE: OPEN ITEMS ──────────────────────────────────────────────────────
 async function getOpenItems(managerId) {
-  try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).not("added_by", "eq", "granola").not("added_by", "eq", "telegram").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("open_items").select("*").eq("manager_id", managerId).not("added_by", "eq", "granola").not("added_by", "eq", "telegram").not("added_by", "eq", "email").not("added_by", "eq", "ownership_proposal").order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function addOpenItem(managerId, itemText, dueDate, addedBy, taskGroupId) {
   try { const payload = { manager_id: managerId, item_text: itemText, due_date: dueDate, added_by: addedBy, week_added: WEEK_KEY(), completed: false }; if (taskGroupId) payload.task_group_id = taskGroupId; const { data, error } = await supabase.from("open_items").insert(payload).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
@@ -113,7 +113,7 @@ async function updateOpenItem(itemId, itemText, dueDate) {
   try { await supabase.from("open_items").update(fields).eq("id", itemId); } catch (e) { console.error(e); }
 }
 async function getGranolaQueue() {
-  try { const { data } = await supabase.from("open_items").select("*").in("added_by", ["granola", "telegram", "ownership_proposal"]).eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+  try { const { data } = await supabase.from("open_items").select("*").in("added_by", ["granola", "telegram", "ownership_proposal", "email"]).eq("completed", false).order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
 async function approveGranolaItem(id, managerId, dueDate) {
   try { await supabase.from("open_items").update({ added_by: "ceo", manager_id: managerId, due_date: dueDate || null }).eq("id", id); } catch (e) { console.error(e); }
@@ -227,6 +227,52 @@ async function dismissEscalation(managerId, weekKey) {
 // ── SUPABASE: DASHBOARD ACTIVITY ─────────────────────────────────────────────
 async function logDashboardAccess(managerId) {
   try { await supabase.from("dashboard_activity").insert({ manager_id: managerId, accessed_at: new Date().toISOString() }); } catch (e) { console.error(e); }
+}
+
+// ── MEETING AGENDAS ───────────────────────────────────────────────────────────
+const MEETING_TYPES = ["tamara", "quinn", "mason", "emily", "kate", "ashley", "ownership"];
+const MEETING_LABEL = (mt) => mt === "ownership" ? "Ownership Meeting" : (MANAGERS[mt]?.label || mt);
+const CURRENT_AGENDA_WEEK = () => { const mon = THIS_WEEK().monday; return mon.toISOString().split("T")[0]; };
+
+// Manager preview timing: JS Date.getDay() — Sun=0, Mon=1, Tue=2, Wed=3
+const MEETING_DAY = { tamara: 1, emily: 1, mason: 1, kate: 2, ashley: 2, quinn: 3 };
+const isOddISOWeek = () => { const wk = parseInt(weekKeyFromMonday(THIS_WEEK().monday).split("-W")[1], 10); return wk % 2 === 1; };
+// Preview is visible the day before the meeting through the meeting day itself (day-granularity, matches the brief's existing "day before" convention).
+const shouldShowAgendaPreview = (managerId) => {
+  const meetingDay = MEETING_DAY[managerId];
+  if (meetingDay === undefined) return false;
+  if (managerId === "mason" && !isOddISOWeek()) return false;
+  const today = new Date().getDay();
+  return today === meetingDay || today === meetingDay - 1;
+};
+
+// ── SUPABASE: AGENDA ITEMS ────────────────────────────────────────────────────
+async function getAgendaItems(meetingType, weekOf) {
+  try { const { data } = await supabase.from("agenda_items").select("*").eq("meeting_type", meetingType).eq("week_of", weekOf).order("created_at", { ascending: true }); return data || []; } catch { return []; }
+}
+async function getAgendaWeeks(meetingType) {
+  try { const { data } = await supabase.from("agenda_items").select("week_of").eq("meeting_type", meetingType).order("week_of", { ascending: false }); if (!data) return []; return [...new Set(data.map(r => r.week_of))]; } catch { return []; }
+}
+async function addAgendaItem(meetingType, itemText, source, status, weekOf) {
+  try { const { data, error } = await supabase.from("agenda_items").insert({ meeting_type: meetingType, item_text: itemText, source: source || "manual", status: status || "approved", week_of: weekOf || CURRENT_AGENDA_WEEK() }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
+}
+async function updateAgendaItem(id, itemText) {
+  try { await supabase.from("agenda_items").update({ item_text: itemText, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function setAgendaItemStatus(id, status) {
+  try { await supabase.from("agenda_items").update({ status, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function deleteAgendaItem(id) {
+  try { await supabase.from("agenda_items").delete().eq("id", id); } catch (e) { console.error(e); }
+}
+async function toggleAgendaVisibility(id, visible) {
+  try { await supabase.from("agenda_items").update({ manager_visible: visible, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function getAgendaQueue() {
+  try { const { data } = await supabase.from("agenda_items").select("*").eq("status", "proposed").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+}
+async function toggleOpenItemVisibility(id, visible) {
+  try { await supabase.from("open_items").update({ manager_visible: visible }).eq("id", id); } catch (e) { console.error(e); }
 }
 
 // ── DISPLAY HELPERS ───────────────────────────────────────────────────────────
@@ -1009,7 +1055,83 @@ function CohortField({ q, value, onChange, prevValue }) {
 }
 
 // ── OPEN ITEMS LIST (manager view) ────────────────────────────────────────────
-function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, onDone }) {
+function AgendaPreviewPanel({ managerId }) {
+  const [openItems, setOpenItems] = useState([]);
+  const [agendaItems, setAgendaItems] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [worryText, setWorryText] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
+  const weekOf = CURRENT_AGENDA_WEEK();
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      const [oi, ai] = await Promise.all([getOpenItems(managerId), getAgendaItems(managerId, weekOf)]);
+      setOpenItems(oi.filter(i => !i.completed && i.manager_visible !== false));
+      setAgendaItems(ai.filter(i => i.status === "approved" && i.manager_visible !== false));
+      setLoading(false);
+    })();
+  }, [managerId]);
+
+  const myNotes = agendaItems.filter(i => i.source === "manager_flag");
+  const topics = agendaItems.filter(i => i.source !== "manager_flag");
+
+  const handleSubmit = async () => {
+    if (!worryText.trim()) return;
+    setSubmitting(true);
+    const item = await addAgendaItem(managerId, worryText.trim(), "manager_flag", "approved", weekOf);
+    if (item) { setAgendaItems(prev => [...prev, item]); setWorryText(""); setSubmitted(true); }
+    setSubmitting(false);
+  };
+
+  if (loading) return null;
+
+  return (
+    <div style={{ background: "#f5f7fa", border: "1px solid var(--border)", borderRadius: 6, padding: "14px 16px", marginBottom: 20 }}>
+      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 10 }}>
+        Your Meeting Agenda — {WEEK_LABEL()}
+      </div>
+      {openItems.length === 0 && topics.length === 0 && myNotes.length === 0 && (
+        <div style={{ fontSize: 13, color: "var(--ink4)", marginBottom: 10 }}>Nothing on the agenda yet.</div>
+      )}
+      {openItems.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink3)", marginBottom: 4 }}>Open Action Items</div>
+          {openItems.map(i => <div key={i.id} style={{ fontSize: 13, color: "var(--ink3)", padding: "3px 0" }}>• {i.item_text}</div>)}
+        </div>
+      )}
+      {topics.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink3)", marginBottom: 4 }}>Discussion Topics</div>
+          {topics.map(i => <div key={i.id} style={{ fontSize: 13, color: "var(--ink3)", padding: "3px 0" }}>• {i.item_text}</div>)}
+        </div>
+      )}
+      {myNotes.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: "var(--ink3)", marginBottom: 4 }}>Your Notes</div>
+          {myNotes.map(i => <div key={i.id} style={{ fontSize: 13, color: "var(--ink3)", padding: "3px 0", fontStyle: "italic" }}>• {i.item_text}</div>)}
+        </div>
+      )}
+      <div style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+        <div style={{ fontSize: 12, color: "var(--ink3)", marginBottom: 6 }}>Anything on your mind for this meeting?</div>
+        <div style={{ display: "flex", gap: 6 }}>
+          <input
+            value={worryText}
+            onChange={e => setWorryText(e.target.value)}
+            placeholder="Add a note…"
+            style={{ flex: 1, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }}
+            onKeyDown={e => e.key === "Enter" && handleSubmit()}
+          />
+          <button onClick={handleSubmit} disabled={submitting || !worryText.trim()} style={{ padding: "6px 12px", border: "none", borderRadius: 4, background: "var(--accent, #1a4a2e)", color: "#fff", fontSize: 12, cursor: submitting ? "default" : "pointer" }}>Add</button>
+        </div>
+        {submitted && <div style={{ fontSize: 11, color: "var(--ink4)", marginTop: 6 }}>Added — Sven will see this too. You can't edit or remove it here, but you can add more.</div>}
+      </div>
+    </div>
+  );
+}
+
+function OpenItemsList({ managerId, mgrLabel, onBack }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newText, setNewText] = useState("");
@@ -1017,7 +1139,6 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
   const [adding, setAdding] = useState(false);
   const [addErr, setAddErr] = useState("");
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [briefOpen, setBriefOpen] = useState(false);
   const [itemsOpen, setItemsOpen] = useState(true);
   const [ceoNote, setCeoNote] = useState(null);
   const [devFocus, setDevFocus] = useState(null);
@@ -1084,10 +1205,6 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
   const completed30 = items.filter(i => i.completed && i.completed_at && new Date(i.completed_at) >= THIRTY_DAYS_AGO).sort((a, b) => new Date(b.completed_at) - new Date(a.completed_at));
   const today = new Date().toISOString().split("T")[0];
 
-  // Build read-only brief sections
-  const qs = QUESTIONS()[managerId];
-  const allBriefQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.monthly || []), ...(qs.leadership || [])] : [];
-
   return (
     <div className="screen"><div className="wrap">
       {confirm && (
@@ -1104,9 +1221,9 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
           <div>
             <div className="oi-screen-title">{mgrLabel}</div>
-            <div className="oi-screen-sub">Action Items / Tasks</div>
+            <div className="oi-screen-sub">Your Agenda</div>
           </div>
-          <button className="logout-form" onClick={onDone}>{!alreadySubmitted ? "Go to Brief →" : "Done"}</button>
+          <button className="logout-form" onClick={onBack}>← Menu</button>
         </div>
 
         {devFocus && (
@@ -1123,6 +1240,8 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
             <div className="ceo-note-text">{ceoNote.note_text}</div>
           </div>
         )}
+
+        {shouldShowAgendaPreview(managerId) && <AgendaPreviewPanel managerId={managerId} />}
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
           <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)" }}>Open Items ({active.length})</span>
@@ -1157,6 +1276,7 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
                   <div className="oi-meta">
                     <span className="oi-by">{item.added_by === "ceo" ? "From Sven" : "Self"}</span>
                     <DaysChip item={item} />
+                    {item.created_at && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginLeft: 8 }}>Created {new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
                   </div>
                 </div>
               </div>
@@ -1196,121 +1316,151 @@ function OpenItemsList({ managerId, mgrLabel, alreadySubmitted, currentWeekSub, 
           </div>
         )}
 
-        {alreadySubmitted && currentWeekSub && (
-          <div style={{ marginTop: 16 }}>
-            <button className="oi-history-toggle" onClick={() => setBriefOpen(o => !o)}>
-              <span>{briefOpen ? "▲" : "▼"}</span>{briefOpen ? "Hide" : "View"} my brief for this week
-            </button>
-            {briefOpen && (
-              <div className="read-only-view">
-                <div className="read-only-title">Your Brief — {WEEK_LABEL()}</div>
+      </div>
+    </div></div>
+  );
+}
 
-                {/* KPI grid — Prior Year Same Week benchmark */}
-                {qs?.kpis?.some(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "") && (
-                  <div style={{ marginBottom: 18 }}>
-                    <div className="r-lbl" style={{ marginBottom: 8 }}>{qs.kpiPeriod === "prior_week" ? "Prior Week" : "Prior Year Same Week — Your Benchmark"}</div>
-                    <div className="kpi-grid">
-                      {qs.kpis.filter(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "").map(q => {
-                        const shortLbl = q.label.split(" — ")[0];
-                        const v = currentWeekSub[q.id];
-                        let display;
-                        if (/pct|_open|_ctr|fulfill/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `${n}%`; }
-                        else if (/sales|basket|avg_order|avg_basket|revenue|cogs/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `$${n.toLocaleString()}`; }
-                        else { display = String(v); }
-                        let deltaEl = null;
-                        const hasPrev = prevSubData && prevSubData[q.id] != null && prevSubData[q.id] !== "";
-                        if (hasPrev) {
-                          const cur = parseNum(v); const prev = parseNum(prevSubData[q.id]);
-                          if (!isNaN(cur) && !isNaN(prev)) {
-                            const delta = cur - prev;
-                            const dColor = delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)";
-                            if (q.autoNet) {
-                              const dLabel = delta === 0 ? "→" : delta > 0 ? `+${delta}` : String(delta);
-                              deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{dLabel} vs prev wk</div>;
-                            } else if (qs.kpiPeriod === "prior_week" && prev !== 0) {
-                              const pct = ((delta / prev) * 100).toFixed(1);
-                              const pctLabel = delta === 0 ? "→" : delta > 0 ? `+${pct}%` : `${pct}%`;
-                              deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{pctLabel} vs prev wk</div>;
-                            }
-                          }
-                        }
-                        return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div>{deltaEl}</div>;
-                      })}
-                    </div>
-                  </div>
-                )}
+function BriefReadOnlyView({ managerId, mgrLabel, currentWeekSub, prevSubData, onBack }) {
+  const qs = QUESTIONS()[managerId];
+  const allBriefQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.monthly || []), ...(qs.leadership || [])] : [];
 
-                {/* PW vs PY comparison — same as CEO view */}
-                {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order"].some(k => currentWeekSub[k] != null && currentWeekSub[k] !== "") && (
-                  <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
-                    <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
-                    <div className="kpi-grid">
-                      {[
-                        { lbl: "Sales",          pw: currentWeekSub.pw_sales || currentWeekSub.pw_kitchen_sales, pyp: currentWeekSub.pyp_sales || currentWeekSub.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}`, goodDir: "up" },
-                        { lbl: "Labor %",        pw: currentWeekSub.pw_labor_pct,       pyp: currentWeekSub.pyp_labor_pct,       fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
-                        { lbl: "Transactions",   pw: currentWeekSub.pw_txn_count,       pyp: currentWeekSub.pyp_txn_count,       fmt: v => v,                                                                                       goodDir: "up" },
-                        { lbl: "Avg Basket",     pw: currentWeekSub.pw_avg_basket,      pyp: currentWeekSub.pyp_avg_basket,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
-                        { lbl: "Top Category",   pw: currentWeekSub.pw_top_cat,         pyp: currentWeekSub.pyp_top_cat,         fmt: v => v },
-                        { lbl: "Food Cost %",    pw: currentWeekSub.pw_food_cost_pct,   pyp: currentWeekSub.pyp_food_cost_pct,   fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
-                        { lbl: "Delivery Orders",pw: currentWeekSub.pw_orders,          pyp: currentWeekSub.pyp_orders,          fmt: v => v,                                                                                       goodDir: "up" },
-                        { lbl: "Delivery Sales", pw: currentWeekSub.pw_total_sales,     pyp: currentWeekSub.pyp_total_sales,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; },              goodDir: "up" },
-                        { lbl: "Avg Order",      pw: currentWeekSub.pw_avg_order,       pyp: currentWeekSub.pyp_avg_order,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
-                        { lbl: "Fulfillment %",  pw: currentWeekSub.pw_fulfill,         pyp: currentWeekSub.pyp_fulfill,         fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
-                        { lbl: "Items/Order",    pw: currentWeekSub.pw_items_per_order, pyp: currentWeekSub.pyp_items_per_order, fmt: v => v,                                                                                       goodDir: "up" },
-                        { lbl: "Top Item",       pw: currentWeekSub.pw_top_1,           pyp: currentWeekSub.pyp_top_1,           fmt: v => v },
-                        { lbl: "Email 1 Open %", pw: currentWeekSub.pw_email1_open,     pyp: currentWeekSub.pyp_email1_open,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
-                        { lbl: "Email 1 CTR %",  pw: currentWeekSub.pw_email1_ctr,      pyp: currentWeekSub.pyp_email1_ctr,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
-                      ].filter(r => r.pw != null && r.pw !== "").map(r => {
-                        let pctEl = null;
-                        if (r.goodDir && r.pyp != null && r.pyp !== "") {
-                          const pwN = parseNum(r.pw); const pypN = parseNum(r.pyp);
-                          if (!isNaN(pwN) && !isNaN(pypN) && pypN !== 0) {
-                            const pct = ((pwN - pypN) / pypN * 100).toFixed(1);
-                            const delta = pwN - pypN;
-                            const isGood = r.goodDir === "up" ? delta >= 0 : delta <= 0;
-                            const pctColor = delta === 0 ? "var(--ink4)" : isGood ? "var(--green)" : "var(--warn)";
-                            const pctLabel = delta === 0 ? "→ flat" : delta > 0 ? `+${pct}%` : `${pct}%`;
-                            pctEl = <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fontWeight: 600, color: pctColor, marginTop: 4 }}>{pctLabel} vs PY</div>;
-                          }
-                        }
-                        return (
-                        <div key={r.lbl} className="kpi">
-                          <div className="kpi-lbl">{r.lbl}</div>
-                          <div className="kpi-val">{r.fmt(r.pw)}</div>
-                          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>PW</div>
-                          {r.pyp != null && r.pyp !== "" && <>
-                            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
-                            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
-                          </>}
-                          {pctEl}
-                        </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Narrative / leadership Q&A — exclude KPI and retrospective fields (shown formatted above) */}
-                {(() => {
-                  const kpiRetroIds = new Set([...(qs?.kpis || []).map(q => q.id), ...(qs?.retrospective || []).map(q => q.id)]);
-                  return allBriefQs.filter(q => currentWeekSub[q.id] && !kpiRetroIds.has(q.id)).map(q => (
-                    <div key={q.id} className="r-block">
-                      <div className="r-q">{q.label}</div>
-                      <div className="r-text">{currentWeekSub[q.id]}</div>
-                    </div>
-                  ));
-                })()}
-
-                {currentWeekSub.confidence && (
-                  <div className="r-block">
-                    <div className="r-q">Confidence</div>
-                    <div className="r-text">{currentWeekSub.confidence}/5</div>
-                  </div>
-                )}
-              </div>
-            )}
+  if (!currentWeekSub) {
+    return (
+      <div className="screen"><div className="wrap">
+        <div className="oi-screen">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+            <div>
+              <div className="oi-screen-title">{mgrLabel}</div>
+              <div className="oi-screen-sub">Your Brief</div>
+            </div>
+            <button className="logout-form" onClick={onBack}>← Menu</button>
           </div>
-        )}
+          <div style={{ textAlign: "center", padding: "30px 0", color: "var(--ink4)", fontSize: 14 }}>
+            Your brief for this week isn't available to view right now. Try going back and reopening it — if this keeps happening, flag it to Sven.
+          </div>
+        </div>
+      </div></div>
+    );
+  }
+
+  return (
+    <div className="screen"><div className="wrap">
+      <div className="oi-screen">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+          <div>
+            <div className="oi-screen-title">{mgrLabel}</div>
+            <div className="oi-screen-sub">Your Brief</div>
+          </div>
+          <button className="logout-form" onClick={onBack}>← Menu</button>
+        </div>
+
+        <div className="read-only-view">
+          <div className="read-only-title">Your Brief — {WEEK_LABEL()}</div>
+
+          {/* KPI grid — Prior Year Same Week benchmark */}
+          {qs?.kpis?.some(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "") && (
+            <div style={{ marginBottom: 18 }}>
+              <div className="r-lbl" style={{ marginBottom: 8 }}>{qs.kpiPeriod === "prior_week" ? "Prior Week" : "Prior Year Same Week — Your Benchmark"}</div>
+              <div className="kpi-grid">
+                {qs.kpis.filter(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "").map(q => {
+                  const shortLbl = q.label.split(" — ")[0];
+                  const v = currentWeekSub[q.id];
+                  let display;
+                  if (/pct|_open|_ctr|fulfill/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `${n}%`; }
+                  else if (/sales|basket|avg_order|avg_basket|revenue|cogs/.test(q.id)) { const n = parseNum(v); display = isNaN(n) ? v : `$${n.toLocaleString()}`; }
+                  else { display = String(v); }
+                  let deltaEl = null;
+                  const hasPrev = prevSubData && prevSubData[q.id] != null && prevSubData[q.id] !== "";
+                  if (hasPrev) {
+                    const cur = parseNum(v); const prev = parseNum(prevSubData[q.id]);
+                    if (!isNaN(cur) && !isNaN(prev)) {
+                      const delta = cur - prev;
+                      const dColor = delta > 0 ? "var(--green)" : delta < 0 ? "var(--warn)" : "var(--ink4)";
+                      if (q.autoNet) {
+                        const dLabel = delta === 0 ? "→" : delta > 0 ? `+${delta}` : String(delta);
+                        deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{dLabel} vs prev wk</div>;
+                      } else if (qs.kpiPeriod === "prior_week" && prev !== 0) {
+                        const pct = ((delta / prev) * 100).toFixed(1);
+                        const pctLabel = delta === 0 ? "→" : delta > 0 ? `+${pct}%` : `${pct}%`;
+                        deltaEl = <div style={{ fontFamily: "IBM Plex Mono", fontSize: 10, color: dColor, marginTop: 3 }}>{pctLabel} vs prev wk</div>;
+                      }
+                    }
+                  }
+                  return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div>{deltaEl}</div>;
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* PW vs PY comparison — same as CEO view */}
+          {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order"].some(k => currentWeekSub[k] != null && currentWeekSub[k] !== "") && (
+            <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
+              <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
+              <div className="kpi-grid">
+                {[
+                  { lbl: "Sales",          pw: currentWeekSub.pw_sales || currentWeekSub.pw_kitchen_sales, pyp: currentWeekSub.pyp_sales || currentWeekSub.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}`, goodDir: "up" },
+                  { lbl: "Labor %",        pw: currentWeekSub.pw_labor_pct,       pyp: currentWeekSub.pyp_labor_pct,       fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
+                  { lbl: "Transactions",   pw: currentWeekSub.pw_txn_count,       pyp: currentWeekSub.pyp_txn_count,       fmt: v => v,                                                                                       goodDir: "up" },
+                  { lbl: "Avg Basket",     pw: currentWeekSub.pw_avg_basket,      pyp: currentWeekSub.pyp_avg_basket,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
+                  { lbl: "Top Category",   pw: currentWeekSub.pw_top_cat,         pyp: currentWeekSub.pyp_top_cat,         fmt: v => v },
+                  { lbl: "Food Cost %",    pw: currentWeekSub.pw_food_cost_pct,   pyp: currentWeekSub.pyp_food_cost_pct,   fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
+                  { lbl: "Delivery Orders",pw: currentWeekSub.pw_orders,          pyp: currentWeekSub.pyp_orders,          fmt: v => v,                                                                                       goodDir: "up" },
+                  { lbl: "Delivery Sales", pw: currentWeekSub.pw_total_sales,     pyp: currentWeekSub.pyp_total_sales,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; },              goodDir: "up" },
+                  { lbl: "Avg Order",      pw: currentWeekSub.pw_avg_order,       pyp: currentWeekSub.pyp_avg_order,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
+                  { lbl: "Fulfillment %",  pw: currentWeekSub.pw_fulfill,         pyp: currentWeekSub.pyp_fulfill,         fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
+                  { lbl: "Items/Order",    pw: currentWeekSub.pw_items_per_order, pyp: currentWeekSub.pyp_items_per_order, fmt: v => v,                                                                                       goodDir: "up" },
+                  { lbl: "Top Item",       pw: currentWeekSub.pw_top_1,           pyp: currentWeekSub.pyp_top_1,           fmt: v => v },
+                  { lbl: "Email 1 Open %", pw: currentWeekSub.pw_email1_open,     pyp: currentWeekSub.pyp_email1_open,     fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
+                  { lbl: "Email 1 CTR %",  pw: currentWeekSub.pw_email1_ctr,      pyp: currentWeekSub.pyp_email1_ctr,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                              goodDir: "up" },
+                ].filter(r => r.pw != null && r.pw !== "").map(r => {
+                  let pctEl = null;
+                  if (r.goodDir && r.pyp != null && r.pyp !== "") {
+                    const pwN = parseNum(r.pw); const pypN = parseNum(r.pyp);
+                    if (!isNaN(pwN) && !isNaN(pypN) && pypN !== 0) {
+                      const pct = ((pwN - pypN) / pypN * 100).toFixed(1);
+                      const delta = pwN - pypN;
+                      const isGood = r.goodDir === "up" ? delta >= 0 : delta <= 0;
+                      const pctColor = delta === 0 ? "var(--ink4)" : isGood ? "var(--green)" : "var(--warn)";
+                      const pctLabel = delta === 0 ? "→ flat" : delta > 0 ? `+${pct}%` : `${pct}%`;
+                      pctEl = <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, fontWeight: 600, color: pctColor, marginTop: 4 }}>{pctLabel} vs PY</div>;
+                    }
+                  }
+                  return (
+                  <div key={r.lbl} className="kpi">
+                    <div className="kpi-lbl">{r.lbl}</div>
+                    <div className="kpi-val">{r.fmt(r.pw)}</div>
+                    <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>PW</div>
+                    {r.pyp != null && r.pyp !== "" && <>
+                      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
+                      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
+                    </>}
+                    {pctEl}
+                  </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Narrative / leadership Q&A — exclude KPI and retrospective fields (shown formatted above) */}
+          {(() => {
+            const kpiRetroIds = new Set([...(qs?.kpis || []).map(q => q.id), ...(qs?.retrospective || []).map(q => q.id)]);
+            return allBriefQs.filter(q => currentWeekSub[q.id] && !kpiRetroIds.has(q.id)).map(q => (
+              <div key={q.id} className="r-block">
+                <div className="r-q">{q.label}</div>
+                <div className="r-text">{currentWeekSub[q.id]}</div>
+              </div>
+            ));
+          })()}
+
+          {currentWeekSub.confidence && (
+            <div className="r-block">
+              <div className="r-q">Confidence</div>
+              <div className="r-text">{currentWeekSub.confidence}/5</div>
+            </div>
+          )}
+        </div>
       </div>
     </div></div>
   );
@@ -1365,7 +1515,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
   const mgr = MANAGERS[id];
   const qs = QUESTIONS()[id];
   const steps = ["Benchmark", "Performance", "Leadership", "Confidence"];
-  const [phase, setPhase] = useState(previewMode ? "brief" : "openitems");
+  const [phase, setPhase] = useState(previewMode ? "brief" : "menu");
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState(() => {
     if (previewMode) return {};
@@ -1377,7 +1527,6 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
   const [currentWeekSub, setCurrentWeekSub] = useState(null);
   const [prevSubData, setPrevSubData] = useState(null);
   const showMonthly = !!qs.monthly && isFirstMonday();
-  const briefAllowed = previewMode ? true : (isBriefDay() || !alreadySubmitted);
 
   useEffect(() => {
     const needsPrev = (qs.cohorts && qs.cohorts.length > 0) || (qs.kpis && qs.kpis.some(k => k.autoNet)) || qs.kpiPeriod === "prior_week";
@@ -1413,26 +1562,58 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
 
   const submit = async () => {
     if (previewMode) return;
-    await saveSub(id, { ...answers, confidence: conf });
+    const payload = { ...answers, confidence: conf };
+    await saveSub(id, payload);
     try { localStorage.removeItem(DRAFT_KEY(id)); } catch {}
+    setAlreadySubmitted(true);
+    setCurrentWeekSub(payload);
     setPhase("done");
   };
 
   if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
 
-  if (phase === "openitems") {
+  if (phase === "menu") {
     return (
-      <OpenItemsList
-        managerId={id}
-        mgrLabel={mgr.label}
-        alreadySubmitted={alreadySubmitted}
-        currentWeekSub={currentWeekSub}
-        onDone={() => {
-          if (briefAllowed && !alreadySubmitted) setPhase("brief");
-          else onLogout();
-        }}
-      />
+      <div className="screen screen-center"><div className="wrap">
+        <div className="oi-screen" style={{ maxWidth: 480, margin: "0 auto" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
+            <div>
+              <div className="oi-screen-title">{mgr.label}</div>
+              <div className="oi-screen-sub">{mgr.role} · Week of {THIS_WEEK().label}</div>
+            </div>
+            <button className="logout-form" onClick={onLogout}>Sign out</button>
+          </div>
+
+          <button
+            onClick={() => setPhase("openitems")}
+            style={{ width: "100%", textAlign: "left", background: "#fff", border: "1px solid var(--border)", borderRadius: 6, padding: "16px 18px", marginBottom: 12, cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+          >
+            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)", marginBottom: 3 }}>📋 View My Agenda</div>
+            <div style={{ fontSize: 13, color: "var(--ink4)" }}>Your open action items{shouldShowAgendaPreview(id) ? " and this week's meeting agenda" : ""}.</div>
+          </button>
+
+          <button
+            onClick={() => setPhase(alreadySubmitted ? "briefview" : "brief")}
+            style={{ width: "100%", textAlign: "left", background: "#fff", border: "1px solid var(--border)", borderRadius: 6, padding: "16px 18px", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+          >
+            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)", marginBottom: 3 }}>
+              {alreadySubmitted ? "📝 View My Brief" : "📝 Submit My Brief"}
+            </div>
+            <div style={{ fontSize: 13, color: "var(--ink4)" }}>
+              {alreadySubmitted ? `Submitted for ${WEEK_LABEL()}.` : "Not yet submitted for this week."}
+            </div>
+          </button>
+        </div>
+      </div></div>
     );
+  }
+
+  if (phase === "openitems") {
+    return <OpenItemsList managerId={id} mgrLabel={mgr.label} onBack={() => setPhase("menu")} />;
+  }
+
+  if (phase === "briefview") {
+    return <BriefReadOnlyView managerId={id} mgrLabel={mgr.label} currentWeekSub={currentWeekSub} prevSubData={prevSubData} onBack={() => setPhase("menu")} />;
   }
 
   if (phase === "done") {
@@ -1482,7 +1663,10 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
               </table>
             </div>
           )}
-          <button className="btn btn-ghost btn-sm" style={{ marginTop: 20 }} onClick={onLogout}>Done</button>
+          <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 20 }}>
+            <button className="btn btn-ghost btn-sm" onClick={() => setPhase("menu")}>← Menu</button>
+            <button className="btn btn-ghost btn-sm" onClick={onLogout}>Done</button>
+          </div>
         </div>
       </div></div>
     );
@@ -1497,6 +1681,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <span className="role-pill" style={{ background: mgr.color }}>{mgr.role.split(",")[0]}</span>
+          {!previewMode && <button className="logout-form" onClick={() => setPhase("menu")}>← Menu</button>}
           <button className="logout-form" onClick={onLogout}>Sign out</button>
         </div>
       </div>
@@ -2188,6 +2373,7 @@ function GranolaQueue({ onApprove }) {
           <div key={item.id} style={{ padding: "10px 0", borderBottom: "1px solid #fde68a" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
               <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".08em", padding: "2px 7px", borderRadius: 3, background: sourceBg, color: sourceColor }}>{sourceLabel}</span>
+              {item.created_at && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#b45309", marginLeft: "auto" }}>Created {new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
             </div>
             <textarea
               value={ov.itemText}
@@ -2320,7 +2506,7 @@ function CEOTaskList({ onConvertToThread, refreshKey }) {
                     <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); setEditDue(item.due_date || ""); }} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink4)", fontSize: 11, fontFamily: "'IBM Plex Mono', monospace", padding: "2px 4px", borderRadius: 2 }} title="Edit">✎</button>
                   </div>
                 )}
-                <div className="oi-meta" style={{ marginTop: 3 }}><DaysChip item={item} /></div>
+                <div className="oi-meta" style={{ marginTop: 3 }}><DaysChip item={item} />{item.created_at && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginLeft: 8 }}>Created {new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}</div>
               </div>
               <button className="ceo-oi-del" onClick={() => handleDelete(item.id)} title="Remove">✕</button>
               {onConvertToThread && <button className="st-to-thread-btn" onClick={async () => { const t = await onConvertToThread(item); if (t) setItems(prev => prev.filter(i => i.id !== item.id)); }} title="Convert to strategic thread">→ Thread</button>}
@@ -2890,6 +3076,187 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
   );
 }
 
+function AgendaCard({ meetingType }) {
+  const managerIdForItems = meetingType === "ownership" ? "ownership" : meetingType;
+  const label = MEETING_LABEL(meetingType);
+  const [weekOf, setWeekOf] = useState(CURRENT_AGENDA_WEEK());
+  const [openItems, setOpenItems] = useState([]);
+  const [agendaItems, setAgendaItems] = useState([]);
+  const [pastWeeks, setPastWeeks] = useState([CURRENT_AGENDA_WEEK()]);
+  const [loading, setLoading] = useState(true);
+  const [newText, setNewText] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editText, setEditText] = useState("");
+  const [newOIText, setNewOIText] = useState("");
+  const [newOIDue, setNewOIDue] = useState("");
+  const [showRejected, setShowRejected] = useState(false);
+
+  const load = async (wk) => {
+    setLoading(true);
+    const [oi, ai, weeksList] = await Promise.all([
+      getOpenItems(managerIdForItems),
+      getAgendaItems(meetingType, wk),
+      getAgendaWeeks(meetingType),
+    ]);
+    setOpenItems(oi.filter(i => !i.completed));
+    setAgendaItems(ai);
+    const cw = CURRENT_AGENDA_WEEK();
+    const wks = weeksList.includes(cw) ? weeksList : [cw, ...weeksList];
+    setPastWeeks([...wks].sort((a, b) => b.localeCompare(a)));
+    setLoading(false);
+  };
+
+  useEffect(() => { load(weekOf); /* eslint-disable-next-line */ }, [weekOf, meetingType]);
+
+  const handleAddDiscussion = async () => {
+    if (!newText.trim()) return;
+    const item = await addAgendaItem(meetingType, newText.trim(), "manual", "approved", weekOf);
+    if (item) setAgendaItems(prev => [...prev, item]);
+    setNewText(""); setAdding(false);
+  };
+  const handleSaveEdit = async (id) => {
+    await updateAgendaItem(id, editText.trim());
+    setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, item_text: editText.trim() } : i));
+    setEditingId(null);
+  };
+  const handleApprove = async (id) => { await setAgendaItemStatus(id, "approved"); setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "approved" } : i)); };
+  const handleReject = async (id) => { await setAgendaItemStatus(id, "rejected"); setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "rejected" } : i)); };
+  const handleDeleteAgendaItem = async (id) => { await deleteAgendaItem(id); setAgendaItems(prev => prev.filter(i => i.id !== id)); };
+  const handleToggleVis = async (id, current) => { await toggleAgendaVisibility(id, !current); setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, manager_visible: !current } : i)); };
+  const handleToggleOIVis = async (id, current) => { await toggleOpenItemVisibility(id, !current); setOpenItems(prev => prev.map(i => i.id === id ? { ...i, manager_visible: !current } : i)); };
+  const handleAddOI = async () => {
+    if (!newOIText.trim()) return;
+    const item = await addOpenItem(managerIdForItems, newOIText.trim(), newOIDue || null, "ceo");
+    if (item) setOpenItems(prev => [...prev, item]);
+    setNewOIText(""); setNewOIDue("");
+  };
+  const handleCompleteOI = async (id) => { await completeOpenItem(id); setOpenItems(prev => prev.filter(i => i.id !== id)); };
+  const handleDeleteOI = async (id) => { await deleteOpenItem(id); setOpenItems(prev => prev.filter(i => i.id !== id)); };
+
+  const proposed = agendaItems.filter(i => i.status === "proposed");
+  const approved = agendaItems.filter(i => i.status === "approved");
+  const rejected = agendaItems.filter(i => i.status === "rejected");
+
+  const weekLabel = (wk) => { const d = new Date(wk + "T00:00:00"); const end = new Date(d); end.setDate(d.getDate() + 6); return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`; };
+
+  return (
+    <div className="mgr-collapse" style={{ marginBottom: 14 }}>
+      <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)" }}>{label}</div>
+          <select value={weekOf} onChange={e => setWeekOf(e.target.value)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, padding: "4px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff" }}>
+            {pastWeeks.map(wk => <option key={wk} value={wk}>{weekLabel(wk)}{wk === CURRENT_AGENDA_WEEK() ? " (This Week)" : ""}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {loading ? <div className="empty" style={{ padding: 16 }}>Loading…</div> : (
+        <div style={{ padding: "14px 16px" }}>
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 8 }}>
+            Open Action Items ({openItems.length})
+          </div>
+          {openItems.length === 0 && <div className="empty" style={{ marginBottom: 10 }}>No open action items.</div>}
+          {openItems.map(item => (
+            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderBottom: "1px solid #f0f0f0" }}>
+              <input type="checkbox" onChange={() => handleCompleteOI(item.id)} style={{ marginTop: 3 }} />
+              <div style={{ flex: 1, fontSize: 13, color: "var(--ink3)" }}>
+                {item.item_text}
+                {item.due_date && <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: daysUntil(item.due_date) < 0 ? "#c0392b" : "var(--ink4)" }}>Due {item.due_date}</span>}
+              </div>
+              <button title={item.manager_visible ? "Visible to manager preview — click to hide" : "Hidden from manager preview — click to show"} onClick={() => handleToggleOIVis(item.id, item.manager_visible)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 13 }}>{item.manager_visible ? "👁" : "🔒"}</button>
+              <button onClick={() => handleDeleteOI(item.id)} style={{ border: "none", background: "none", cursor: "pointer", color: "#999", fontSize: 12 }}>✕</button>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+            <input value={newOIText} onChange={e => setNewOIText(e.target.value)} placeholder="Add action item…" style={{ flex: 1, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} onKeyDown={e => e.key === "Enter" && handleAddOI()} />
+            <input type="date" value={newOIDue} onChange={e => setNewOIDue(e.target.value)} style={{ fontSize: 12, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} />
+            <button onClick={handleAddOI} style={{ padding: "6px 12px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", fontSize: 12, cursor: "pointer" }}>Add</button>
+          </div>
+
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "18px 0 8px" }}>
+            Discussion Topics ({approved.length}{proposed.length ? `, ${proposed.length} pending` : ""})
+          </div>
+
+          {proposed.map(item => (
+            <div key={item.id} style={{ background: "#fef9e7", border: "1px solid #f0e0a0", borderRadius: 5, padding: "8px 10px", marginBottom: 6 }}>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", color: "#92400e", fontWeight: 600, marginBottom: 4 }}>Proposed — {item.source}</div>
+              {editingId === item.id ? (
+                <div>
+                  <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={2} style={{ width: "100%", fontSize: 13, padding: 6, border: "1px solid var(--border)", borderRadius: 4 }} />
+                  <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                    <button onClick={() => handleSaveEdit(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#333", color: "#fff", cursor: "pointer" }}>Save</button>
+                    <button onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div style={{ fontSize: 13, color: "var(--ink3)", marginBottom: 6 }}>{item.item_text}</div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button onClick={() => handleApprove(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", cursor: "pointer" }}>Approve</button>
+                    <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Edit</button>
+                    <button onClick={() => handleReject(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "#c0392b", cursor: "pointer" }}>Reject</button>
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+
+          {approved.map(item => (
+            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderBottom: "1px solid #f0f0f0" }}>
+              {editingId === item.id ? (
+                <div style={{ flex: 1 }}>
+                  <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={2} style={{ width: "100%", fontSize: 13, padding: 6, border: "1px solid var(--border)", borderRadius: 4 }} />
+                  <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                    <button onClick={() => handleSaveEdit(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#333", color: "#fff", cursor: "pointer" }}>Save</button>
+                    <button onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div style={{ flex: 1, fontSize: 13, color: "var(--ink3)" }}>
+                    {item.item_text}
+                    <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase" }}>{item.source}</span>
+                  </div>
+                  <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#999" }}>✎</button>
+                  <button title={item.manager_visible ? "Visible to manager preview — click to hide" : "Hidden from manager preview — click to show"} onClick={() => handleToggleVis(item.id, item.manager_visible)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 13 }}>{item.manager_visible ? "👁" : "🔒"}</button>
+                  <button onClick={() => handleDeleteAgendaItem(item.id)} style={{ border: "none", background: "none", cursor: "pointer", color: "#999", fontSize: 12 }}>✕</button>
+                </>
+              )}
+            </div>
+          ))}
+          {approved.length === 0 && proposed.length === 0 && <div className="empty" style={{ marginBottom: 8 }}>No discussion topics yet.</div>}
+
+          {adding ? (
+            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+              <input value={newText} onChange={e => setNewText(e.target.value)} placeholder="Add discussion topic…" autoFocus style={{ flex: 1, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} onKeyDown={e => e.key === "Enter" && handleAddDiscussion()} />
+              <button onClick={handleAddDiscussion} style={{ padding: "6px 12px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", fontSize: 12, cursor: "pointer" }}>Add</button>
+              <button onClick={() => { setAdding(false); setNewText(""); }} style={{ padding: "6px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", fontSize: 12, cursor: "pointer" }}>Cancel</button>
+            </div>
+          ) : (
+            <button onClick={() => setAdding(true)} style={{ marginTop: 8, fontSize: 12, padding: "5px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>+ Add Discussion Topic</button>
+          )}
+
+          {rejected.length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <span onClick={() => setShowRejected(s => !s)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", cursor: "pointer", textDecoration: "underline" }}>{showRejected ? "Hide" : "Show"} rejected ({rejected.length})</span>
+              {showRejected && rejected.map(item => (
+                <div key={item.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 12, color: "#999" }}>
+                  <span style={{ textDecoration: "line-through" }}>{item.item_text}</span>
+                  <span style={{ display: "flex", gap: 6 }}>
+                    <button onClick={() => handleApprove(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#1a4a2e" }}>Restore</button>
+                    <button onClick={() => handleDeleteAgendaItem(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#c0392b" }}>Delete</button>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
   const [tab, setTab] = useState("overview");
@@ -3255,7 +3622,10 @@ function Dashboard({ onLogout }) {
                             <input type="checkbox" checked={false} onChange={async () => { await handleToggleOI(uid, item, "complete"); }} style={{ marginTop: 3, cursor: "pointer" }} />
                             <div style={{ flex: 1 }}>
                               <div style={{ fontSize: 13, color: "var(--ink)" }}>{item.item_text}</div>
-                              {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 1, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                                {item.due_date && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 1, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</span>}
+                                {item.created_at && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>Created {new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+                              </div>
                             </div>
                           </div>
                         );
@@ -3441,6 +3811,11 @@ function Dashboard({ onLogout }) {
 
       {tab === "manage" && (
         <div>
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Meeting Agendas</div>
+          <AgendaCard meetingType="ownership" />
+          {Object.keys(MANAGERS).map(id => <AgendaCard key={id} meetingType={id} />)}
+
+          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "26px 0 12px", borderTop: "1px solid var(--border)", paddingTop: 20 }}>Manager Submission History</div>
           {Object.keys(MANAGERS).map(id => {
             const msubs = managerSubs[id] || [];
             const isOpen = expandedMgr === id;
@@ -3741,7 +4116,10 @@ function OwnershipDashboard({ userId, onLogout }) {
                   <input type="checkbox" checked={false} onChange={() => handleCompleteMyTask(item)} style={{ marginTop: 3, cursor: "pointer" }} />
                   <div style={{ flex: 1 }}>
                     <div style={{ fontSize: 14, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
-                    {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                      {item.due_date && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</span>}
+                      {item.created_at && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 2 }}>Created {new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+                    </div>
                   </div>
                 </div>
               );
@@ -3802,7 +4180,10 @@ function OwnershipDashboard({ userId, onLogout }) {
                       return (
                         <div key={item.id} style={{ padding: "8px 16px", borderBottom: "1px solid var(--border)" }}>
                           <div style={{ fontSize: 13, color: "var(--ink)", lineHeight: 1.4 }}>{item.item_text}</div>
-                          {item.due_date && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</div>}
+                          <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                            {item.due_date && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: overdue ? "var(--warn)" : "var(--ink4)", marginTop: 2, fontWeight: overdue ? 700 : 400 }}>{overdue ? "⚠ Overdue: " : "Due: "}{item.due_date}</span>}
+                            {item.created_at && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 2 }}>Created {new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>}
+                          </div>
                         </div>
                       );
                     })}
