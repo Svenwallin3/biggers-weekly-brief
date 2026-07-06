@@ -279,6 +279,10 @@ const CategoryChip = ({ category }) => {
   if (!c) return null;
   return <span style={{ marginLeft: 8, fontSize: 9, fontWeight: 600, padding: "2px 7px", borderRadius: 3, background: c.bg, color: c.fg }}>{c.label}</span>;
 };
+// Compact inline empty-state note — the shared `.empty` class (48px vertical padding) is meant for a
+// whole tab/screen being empty; reusing it per-section inside a dense card is what made agendas feel
+// enormous on quiet weeks. This is the same information at 1/8th the height.
+const EmptyNote = ({ children }) => <div style={{ padding: "4px 0 8px", color: "var(--ink4)", fontSize: 13 }}>{children}</div>;
 
 // ── SUPABASE: AGENDA ITEMS ────────────────────────────────────────────────────
 async function getAgendaItems(meetingType, weekOf) {
@@ -1559,7 +1563,7 @@ function ManagerHistoryView({ id, mgrLabel, onBack }) {
             <div><div className="oi-screen-title">{mgrLabel}</div><div className="oi-screen-sub">Past Meetings &amp; Briefs</div></div>
             <button className="logout-form" onClick={onBack}>← Menu</button>
           </div>
-          <div className="empty">No past briefs on file yet.</div>
+          <EmptyNote>No past briefs on file yet.</EmptyNote>
         </div>
       </div></div>
     );
@@ -1593,7 +1597,7 @@ function ManagerHistoryView({ id, mgrLabel, onBack }) {
 
         <div className="r-lbl" style={{ margin: "22px 0 8px" }}>What was resolved this week ({historyForWeek.length})</div>
         {historyForWeek.length === 0 ? (
-          <div className="empty">Nothing completed or closed out that week.</div>
+          <EmptyNote>Nothing completed or closed out that week.</EmptyNote>
         ) : (
           historyForWeek.map(item => (
             <div key={`${item.kind}-${item.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "6px 0", fontSize: 13, color: "var(--ink3)", gap: 8, borderBottom: "1px solid #f5f5f5" }}>
@@ -3262,6 +3266,10 @@ function AgendaCard({ meetingType, highlighted }) {
   const [editCategory, setEditCategory] = useState("");
   const [newOIText, setNewOIText] = useState("");
   const [newOIDue, setNewOIDue] = useState("");
+  // Collapsed by default — the Manage tab renders all 7 of these stacked, and a fully expanded card
+  // per meeting (even an empty one) made it feel like scrolling through blank templates. A deep link
+  // from the brief (highlighted=true on mount) still opens straight to the full card.
+  const [expanded, setExpanded] = useState(!!highlighted);
 
   const load = async () => {
     setLoading(true);
@@ -3392,22 +3400,32 @@ function AgendaCard({ meetingType, highlighted }) {
     </div>
   );
 
+  const summaryText = loading ? "Loading…" : (
+    `${openItems.length} open item${openItems.length === 1 ? "" : "s"} · ${activeAll.length} topic${activeAll.length === 1 ? "" : "s"}${pending.length ? `, ${pending.length} pending` : ""}${problemCount ? ` · ${problemCount} problem${problemCount === 1 ? "" : "s"} flagged` : ""}`
+  );
+
   return (
-    <div id={`agenda-${meetingType}`} className="mgr-collapse" style={{ marginBottom: 14, boxShadow: highlighted ? "0 0 0 3px #1a4a2e" : "none", transition: "box-shadow .4s ease" }}>
-      <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
+    <div id={`agenda-${meetingType}`} className="mgr-collapse" style={{ marginBottom: 10, boxShadow: highlighted ? "0 0 0 3px #1a4a2e" : "none", transition: "box-shadow .4s ease" }}>
+      <div onClick={() => setExpanded(e => !e)} style={{ padding: "12px 16px", borderBottom: expanded ? "1px solid var(--border)" : "none", cursor: "pointer", userSelect: "none" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)" }}>{label} — Agenda</div>
-          <select value={weekOf} onChange={e => setWeekOf(e.target.value)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, padding: "4px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff" }}>
-            {pastWeeks.map(wk => <option key={wk} value={wk}>{weekLabel(wk)}{wk === CURRENT_AGENDA_WEEK() ? " (This Week)" : ""}</option>)}
-          </select>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
+            <span style={{ fontSize: 11, color: "var(--ink4)" }}>{expanded ? "▾" : "▸"}</span>
+            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 16, fontWeight: 700, color: "var(--ink)" }}>{label}</div>
+            {!expanded && <div style={{ fontSize: 12, color: "var(--ink4)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{summaryText}</div>}
+          </div>
+          {expanded && (
+            <select value={weekOf} onClick={e => e.stopPropagation()} onChange={e => setWeekOf(e.target.value)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, padding: "4px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff" }}>
+              {pastWeeks.map(wk => <option key={wk} value={wk}>{weekLabel(wk)}{wk === CURRENT_AGENDA_WEEK() ? " (This Week)" : ""}</option>)}
+            </select>
+          )}
         </div>
       </div>
 
-      {loading ? <div className="empty" style={{ padding: 16 }}>Loading…</div> : (
+      {expanded && (loading ? <div style={{ padding: 16, color: "var(--ink4)", fontSize: 13 }}>Loading…</div> : (
         <div style={{ padding: "14px 16px" }}>
 
           <SectionLabel n={1}>Review of Prior Action Items ({openItems.length})</SectionLabel>
-          {openItems.length === 0 && <div className="empty" style={{ marginBottom: 10 }}>No open action items.</div>}
+          {openItems.length === 0 && <EmptyNote>No open action items.</EmptyNote>}
           {openItems.map(item => (
             <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderBottom: "1px solid #f0f0f0" }}>
               <input type="checkbox" onChange={() => handleCompleteOI(item.id)} style={{ marginTop: 3 }} />
@@ -3429,9 +3447,9 @@ function AgendaCard({ meetingType, highlighted }) {
             <>
               <SectionLabel n={2}>Brief Submission Review — {weekLabel(weekOf)}</SectionLabel>
               {subLoading ? (
-                <div className="empty">Loading submission…</div>
+                <EmptyNote>Loading submission…</EmptyNote>
               ) : !sub ? (
-                <div className="empty" style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="badge badge-r">Not Submitted</span> No brief on file for this week.</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0 8px" }}><span className="badge badge-r">Not Submitted</span><span style={{ color: "var(--ink4)", fontSize: 13 }}>No brief on file for this week.</span></div>
               ) : (
                 <div>
                   <div style={{ marginBottom: 8 }}><span className="badge badge-g">Submitted</span></div>
@@ -3443,7 +3461,7 @@ function AgendaCard({ meetingType, highlighted }) {
           )}
 
           <SectionLabel n={isOwnership ? 2 : 3}>Problems &amp; Escalations This Week ({problemCount})</SectionLabel>
-          {problemCount === 0 && <div className="empty" style={{ marginBottom: 8 }}>No flagged problems this week.</div>}
+          {problemCount === 0 && <EmptyNote>No flagged problems this week.</EmptyNote>}
           {overdueItems.map(item => (
             <div key={item.id} className="flag flag-warn" style={{ marginBottom: 8 }}>
               <div className="flag-lbl">Overdue Action Item</div>
@@ -3496,7 +3514,7 @@ function AgendaCard({ meetingType, highlighted }) {
             </div>
           )}
 
-          {activeAll.length === 0 && pending.length === 0 && <div className="empty" style={{ marginBottom: 8 }}>No discussion topics yet.</div>}
+          {activeAll.length === 0 && pending.length === 0 && <EmptyNote>No discussion topics yet.</EmptyNote>}
 
           {adding ? (
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
@@ -3511,7 +3529,7 @@ function AgendaCard({ meetingType, highlighted }) {
 
           <SectionLabel n={isOwnership ? 4 : 5}>Meeting History — {weekLabel(weekOf)} ({historyForWeek.length})</SectionLabel>
           {historyForWeek.length === 0 ? (
-            <div className="empty" style={{ marginBottom: 8 }}>Nothing completed or closed out during this week. Pick a different week above to look further back.</div>
+            <EmptyNote>Nothing completed or closed out during this week. Pick a different week above to look further back.</EmptyNote>
           ) : (
             <div>
               {historyForWeek.map(item => (
@@ -3539,7 +3557,7 @@ function AgendaCard({ meetingType, highlighted }) {
             </div>
           )}
         </div>
-      )}
+      ))}
     </div>
   );
 }
