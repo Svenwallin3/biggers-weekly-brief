@@ -66,6 +66,8 @@ const daysUntil = (dueDateStr) => { if (!dueDateStr) return null; const due = ne
 const THIRTY_DAYS_AGO = (() => { const d = new Date(); d.setDate(d.getDate() - 30); return d; })();
 const mondayOfWeekKey = (weekKey) => { const [ys, ws] = weekKey.split("-W"); const year = parseInt(ys), wk = parseInt(ws); const jan1 = new Date(year, 0, 1); const approx = (wk - 1) * 7 - jan1.getDay(); for (let o = -7; o <= 7; o++) { const c = new Date(year, 0, 1 + approx + o); if (c.getDay() === 1 && weekKeyFromMonday(c) === weekKey) return c; } return null; };
 const priorWeekOf = (weekKey) => { const mon = mondayOfWeekKey(weekKey); if (!mon) return null; const pm = new Date(mon); pm.setDate(mon.getDate() - 7); return weekKeyFromMonday(pm); };
+// mondayOfWeekKey returns a Date; this gives the "YYYY-MM-DD" string form (matches agenda_items.week_of / weekEndDate/dateInWeek's expected input).
+const weekOfDateStrFromWeekKey = (weekKey) => { const mon = mondayOfWeekKey(weekKey); return mon ? mon.toISOString().split("T")[0] : null; };
 
 const CEO_PIN = "9999";
 const OWNERSHIP_USERS = {
@@ -233,6 +235,15 @@ async function logDashboardAccess(managerId) {
 const MEETING_TYPES = ["tamara", "quinn", "mason", "emily", "kate", "ashley", "ownership"];
 const MEETING_LABEL = (mt) => mt === "ownership" ? "Ownership Meeting" : (MANAGERS[mt]?.label || mt);
 const CURRENT_AGENDA_WEEK = () => { const mon = THIS_WEEK().monday; return mon.toISOString().split("T")[0]; };
+// agenda_items.week_of is a plain "YYYY-MM-DD" Monday date; submissions are keyed by week_key ("YYYY-Wnn").
+// This converts one to the other so the agenda card can pull the right week's brief submission.
+const weekKeyFromDateStr = (weekOf) => weekKeyFromMonday(new Date(weekOf + "T00:00:00"));
+const weeksBetween = (earlierDateStr, laterDateStr) => Math.round((new Date(laterDateStr + "T00:00:00") - new Date(earlierDateStr + "T00:00:00")) / (7 * 86400000));
+const weekEndDate = (weekOf) => { const d = new Date(weekOf + "T00:00:00"); d.setDate(d.getDate() + 6); return d.toISOString().split("T")[0]; };
+// True if an ISO timestamp's date portion falls within [weekOf, weekOf+6] inclusive — used to scope
+// completed action items / closed discussion topics to a specific week for the History section.
+const dateInWeek = (isoTimestamp, weekOf) => { if (!isoTimestamp) return false; const d = isoTimestamp.slice(0, 10); return d >= weekOf && d <= weekEndDate(weekOf); };
+const weekRangeLabel = (weekOf) => { const d = new Date(weekOf + "T00:00:00"); const end = new Date(d); end.setDate(d.getDate() + 6); return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`; };
 
 // Manager preview timing: JS Date.getDay() — Sun=0, Mon=1, Tue=2, Wed=3
 const MEETING_DAY = { tamara: 1, emily: 1, mason: 1, kate: 2, ashley: 2, quinn: 3 };
@@ -246,18 +257,48 @@ const shouldShowAgendaPreview = (managerId) => {
   return today === meetingDay || today === meetingDay - 1;
 };
 
+// Fixed discussion-topic taxonomy — a small inline tag on each topic rather than full sub-headings,
+// since the AGENDA DISCUSSION TOPIC BAR keeps this list sparse (often 1-3 items/meeting) and fixed
+// headings would mostly render empty. Chip color comes from the theme's role tokens, not a rainbow.
+const AGENDA_CATEGORIES = {
+  staffing:   { label: "Staffing & Scheduling",  bg: "#e6f1fb", fg: "#0c447c" },
+  sales:      { label: "Sales & Merchandising",  bg: "#eaf3de", fg: "#27500a" },
+  facilities: { label: "Facilities & Equipment", bg: "#faeeda", fg: "#633806" },
+  customer:   { label: "Customer Experience",    bg: "#fbeaf0", fg: "#72243e" },
+  marketing:  { label: "Marketing & Brand",      bg: "#eeedfe", fg: "#3c3489" },
+  strategic:  { label: "Strategic / Ownership",  bg: "#faece7", fg: "#712b13" },
+};
+const CategorySelect = ({ value, onChange }) => (
+  <select value={value} onChange={e => onChange(e.target.value)} style={{ fontSize: 12, padding: "5px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff" }}>
+    <option value="">No category</option>
+    {Object.entries(AGENDA_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+  </select>
+);
+const CategoryChip = ({ category }) => {
+  const c = AGENDA_CATEGORIES[category];
+  if (!c) return null;
+  return <span style={{ marginLeft: 8, fontSize: 9, fontWeight: 600, padding: "2px 7px", borderRadius: 3, background: c.bg, color: c.fg }}>{c.label}</span>;
+};
+
 // ── SUPABASE: AGENDA ITEMS ────────────────────────────────────────────────────
 async function getAgendaItems(meetingType, weekOf) {
   try { const { data } = await supabase.from("agenda_items").select("*").eq("meeting_type", meetingType).eq("week_of", weekOf).order("created_at", { ascending: true }); return data || []; } catch { return []; }
 }
+// Living view: every agenda_items row for this meeting, regardless of week_of.
+// Pending (proposed) and open (approved && !resolved) topics are "living" — they carry forward
+// until explicitly acted on, same philosophy as open_items. Closed items (rejected / resolved)
+// are kept here too so the card can show a cumulative history log.
+async function getAllAgendaItemsForMeeting(meetingType) {
+  try { const { data } = await supabase.from("agenda_items").select("*").eq("meeting_type", meetingType).order("week_of", { ascending: true }); return data || []; } catch { return []; }
+}
 async function getAgendaWeeks(meetingType) {
   try { const { data } = await supabase.from("agenda_items").select("week_of").eq("meeting_type", meetingType).order("week_of", { ascending: false }); if (!data) return []; return [...new Set(data.map(r => r.week_of))]; } catch { return []; }
 }
-async function addAgendaItem(meetingType, itemText, source, status, weekOf) {
-  try { const { data, error } = await supabase.from("agenda_items").insert({ meeting_type: meetingType, item_text: itemText, source: source || "manual", status: status || "approved", week_of: weekOf || CURRENT_AGENDA_WEEK() }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
+async function addAgendaItem(meetingType, itemText, source, status, weekOf, category) {
+  try { const { data, error } = await supabase.from("agenda_items").insert({ meeting_type: meetingType, item_text: itemText, source: source || "manual", status: status || "approved", week_of: weekOf || CURRENT_AGENDA_WEEK(), category: category || null }).select().single(); if (error) throw error; return data; } catch (e) { console.error(e); return null; }
 }
-async function updateAgendaItem(id, itemText) {
-  try { await supabase.from("agenda_items").update({ item_text: itemText, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+async function updateAgendaItem(id, itemText, category) {
+  try { const fields = { item_text: itemText, updated_at: new Date().toISOString() }; if (category !== undefined) fields.category = category || null; await supabase.from("agenda_items").update(fields).eq("id", id); } catch (e) { console.error(e); }
 }
 async function setAgendaItemStatus(id, status) {
   try { await supabase.from("agenda_items").update({ status, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
@@ -270,6 +311,14 @@ async function toggleAgendaVisibility(id, visible) {
 }
 async function getAgendaQueue() {
   try { const { data } = await supabase.from("agenda_items").select("*").eq("status", "proposed").order("created_at", { ascending: true }); return data || []; } catch { return []; }
+}
+// Closes out a discussion topic ("it was talked about, we're done with it") without deleting it —
+// it drops out of the living Discussion Topics list and into the Closed history log.
+async function resolveAgendaItem(id) {
+  try { await supabase.from("agenda_items").update({ resolved: true, resolved_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+async function reopenAgendaItem(id) {
+  try { await supabase.from("agenda_items").update({ resolved: false, resolved_at: null, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
 async function toggleOpenItemVisibility(id, visible) {
   try { await supabase.from("open_items").update({ manager_visible: visible }).eq("id", id); } catch (e) { console.error(e); }
@@ -1067,9 +1116,12 @@ function AgendaPreviewPanel({ managerId }) {
   useEffect(() => {
     (async () => {
       setLoading(true);
-      const [oi, ai] = await Promise.all([getOpenItems(managerId), getAgendaItems(managerId, weekOf)]);
+      // Living list, same as the CEO's AgendaCard: a topic keeps showing here until it's marked
+      // discussed or rejected, regardless of which week it originated in — so a carried-over topic
+      // doesn't silently disappear from the manager's own view of their meeting.
+      const [oi, ai] = await Promise.all([getOpenItems(managerId), getAllAgendaItemsForMeeting(managerId)]);
       setOpenItems(oi.filter(i => !i.completed && i.manager_visible !== false));
-      setAgendaItems(ai.filter(i => i.status === "approved" && i.manager_visible !== false));
+      setAgendaItems(ai.filter(i => i.status === "approved" && !i.resolved && i.manager_visible !== false));
       setLoading(false);
     })();
   }, [managerId]);
@@ -1321,11 +1373,14 @@ function OpenItemsList({ managerId, mgrLabel, onBack }) {
   );
 }
 
-function BriefReadOnlyView({ managerId, mgrLabel, currentWeekSub, prevSubData, onBack }) {
+function BriefReadOnlyView({ managerId, mgrLabel, currentWeekSub, prevSubData, onBack, weekLabel, embedded = false }) {
   const qs = QUESTIONS()[managerId];
   const allBriefQs = qs ? [ONGOING_ISSUES_Q, ...(qs.kpis || []), ...(qs.narrative || []), ...(qs.monthly || []), ...(qs.leadership || [])] : [];
+  const label = weekLabel || WEEK_LABEL();
 
   if (!currentWeekSub) {
+    const emptyMsg = <div style={{ textAlign: "center", padding: "30px 0", color: "var(--ink4)", fontSize: 14 }}>{embedded ? `No brief submitted for ${label}.` : "Your brief for this week isn't available to view right now. Try going back and reopening it — if this keeps happening, flag it to Sven."}</div>;
+    if (embedded) return emptyMsg;
     return (
       <div className="screen"><div className="wrap">
         <div className="oi-screen">
@@ -1336,27 +1391,15 @@ function BriefReadOnlyView({ managerId, mgrLabel, currentWeekSub, prevSubData, o
             </div>
             <button className="logout-form" onClick={onBack}>← Menu</button>
           </div>
-          <div style={{ textAlign: "center", padding: "30px 0", color: "var(--ink4)", fontSize: 14 }}>
-            Your brief for this week isn't available to view right now. Try going back and reopening it — if this keeps happening, flag it to Sven.
-          </div>
+          {emptyMsg}
         </div>
       </div></div>
     );
   }
 
-  return (
-    <div className="screen"><div className="wrap">
-      <div className="oi-screen">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
-          <div>
-            <div className="oi-screen-title">{mgrLabel}</div>
-            <div className="oi-screen-sub">Your Brief</div>
-          </div>
-          <button className="logout-form" onClick={onBack}>← Menu</button>
-        </div>
-
+  const body = (
         <div className="read-only-view">
-          <div className="read-only-title">Your Brief — {WEEK_LABEL()}</div>
+          <div className="read-only-title">Your Brief — {label}</div>
 
           {/* KPI grid — Prior Year Same Week benchmark */}
           {qs?.kpis?.some(q => currentWeekSub[q.id] != null && currentWeekSub[q.id] !== "") && (
@@ -1461,6 +1504,108 @@ function BriefReadOnlyView({ managerId, mgrLabel, currentWeekSub, prevSubData, o
             </div>
           )}
         </div>
+  );
+
+  if (embedded) return body;
+
+  return (
+    <div className="screen"><div className="wrap">
+      <div className="oi-screen">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+          <div>
+            <div className="oi-screen-title">{mgrLabel}</div>
+            <div className="oi-screen-sub">Your Brief</div>
+          </div>
+          <button className="logout-form" onClick={onBack}>← Menu</button>
+        </div>
+        {body}
+      </div>
+    </div></div>
+  );
+}
+
+// ── PAST MEETINGS & BRIEFS (manager view) ─────────────────────────────────────
+// Always accessible from the menu (not gated to the day before/of the meeting like
+// AgendaPreviewPanel) — a manager can look back at any week they've submitted a brief for.
+function ManagerHistoryView({ id, mgrLabel, onBack }) {
+  const [subs, setSubs] = useState([]);
+  const [allAgendaItems, setAllAgendaItems] = useState([]);
+  const [allOpenItems, setAllOpenItems] = useState([]);
+  const [selectedWeekKey, setSelectedWeekKey] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      const [subsList, agendaItems, openItemsList] = await Promise.all([
+        getAllSubsForManager(id),
+        getAllAgendaItemsForMeeting(id),
+        getOpenItems(id),
+      ]);
+      setSubs(subsList);
+      setAllAgendaItems(agendaItems);
+      setAllOpenItems(openItemsList);
+      if (subsList.length > 0) setSelectedWeekKey(subsList[0].week_key);
+      setLoading(false);
+    })();
+  }, [id]);
+
+  if (loading) return <div className="screen screen-center"><div className="wrap"><p style={{ color: "var(--ink4)" }}>Loading...</p></div></div>;
+
+  if (subs.length === 0) {
+    return (
+      <div className="screen"><div className="wrap">
+        <div className="oi-screen">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 20 }}>
+            <div><div className="oi-screen-title">{mgrLabel}</div><div className="oi-screen-sub">Past Meetings &amp; Briefs</div></div>
+            <button className="logout-form" onClick={onBack}>← Menu</button>
+          </div>
+          <div className="empty">No past briefs on file yet.</div>
+        </div>
+      </div></div>
+    );
+  }
+
+  const weekOf = weekOfDateStrFromWeekKey(selectedWeekKey);
+  const selectedSub = subs.find(s => s.week_key === selectedWeekKey)?.data || null;
+
+  const historyTopics = weekOf ? allAgendaItems
+    .filter(i => (i.status === "rejected" || (i.status === "approved" && i.resolved)) && dateInWeek(i.resolved_at || i.updated_at, weekOf))
+    .map(i => ({ kind: "topic", id: i.id, text: i.item_text, category: i.category, when: i.resolved_at || i.updated_at, closeType: i.status === "rejected" ? "Rejected" : "Discussed" })) : [];
+  const historyCompletedOI = weekOf ? allOpenItems
+    .filter(i => i.completed && dateInWeek(i.completed_at, weekOf))
+    .map(i => ({ kind: "action_item", id: i.id, text: i.item_text, when: i.completed_at, closeType: "Completed" })) : [];
+  const historyForWeek = [...historyTopics, ...historyCompletedOI].sort((a, b) => new Date(b.when) - new Date(a.when));
+
+  return (
+    <div className="screen"><div className="wrap">
+      <div className="oi-screen">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 16 }}>
+          <div><div className="oi-screen-title">{mgrLabel}</div><div className="oi-screen-sub">Past Meetings &amp; Briefs</div></div>
+          <button className="logout-form" onClick={onBack}>← Menu</button>
+        </div>
+
+        <select value={selectedWeekKey} onChange={e => setSelectedWeekKey(e.target.value)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, padding: "6px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", marginBottom: 18, width: "100%" }}>
+          {subs.map(s => { const wo = weekOfDateStrFromWeekKey(s.week_key); return <option key={s.week_key} value={s.week_key}>{wo ? weekRangeLabel(wo) : s.week_key}</option>; })}
+        </select>
+
+        <div className="r-lbl" style={{ marginBottom: 8 }}>Your brief</div>
+        <BriefReadOnlyView managerId={id} mgrLabel={mgrLabel} currentWeekSub={selectedSub} weekLabel={weekOf ? weekRangeLabel(weekOf) : selectedWeekKey} embedded />
+
+        <div className="r-lbl" style={{ margin: "22px 0 8px" }}>What was resolved this week ({historyForWeek.length})</div>
+        {historyForWeek.length === 0 ? (
+          <div className="empty">Nothing completed or closed out that week.</div>
+        ) : (
+          historyForWeek.map(item => (
+            <div key={`${item.kind}-${item.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "6px 0", fontSize: 13, color: "var(--ink3)", gap: 8, borderBottom: "1px solid #f5f5f5" }}>
+              <span>
+                {item.text}
+                {item.category && <CategoryChip category={item.category} />}
+                <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>{new Date(item.when).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+              </span>
+              <span className={`badge ${item.closeType === "Rejected" ? "badge-r" : "badge-g"}`} style={{ fontSize: 8, flexShrink: 0 }}>{item.closeType}</span>
+            </div>
+          ))
+        )}
       </div>
     </div></div>
   );
@@ -1594,7 +1739,7 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
 
           <button
             onClick={() => setPhase(alreadySubmitted ? "briefview" : "brief")}
-            style={{ width: "100%", textAlign: "left", background: "#fff", border: "1px solid var(--border)", borderRadius: 6, padding: "16px 18px", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+            style={{ width: "100%", textAlign: "left", background: "#fff", border: "1px solid var(--border)", borderRadius: 6, padding: "16px 18px", marginBottom: 12, cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
           >
             <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)", marginBottom: 3 }}>
               {alreadySubmitted ? "📝 View My Brief" : "📝 Submit My Brief"}
@@ -1603,9 +1748,21 @@ function ManagerForm({ id, onLogout, previewMode = false }) {
               {alreadySubmitted ? `Submitted for ${WEEK_LABEL()}.` : "Not yet submitted for this week."}
             </div>
           </button>
+
+          <button
+            onClick={() => setPhase("history")}
+            style={{ width: "100%", textAlign: "left", background: "#fff", border: "1px solid var(--border)", borderRadius: 6, padding: "16px 18px", cursor: "pointer", fontFamily: "'Source Sans 3', sans-serif" }}
+          >
+            <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)", marginBottom: 3 }}>🗂 Past Meetings &amp; Briefs</div>
+            <div style={{ fontSize: 13, color: "var(--ink4)" }}>Look back at any week you've submitted.</div>
+          </button>
         </div>
       </div></div>
     );
+  }
+
+  if (phase === "history") {
+    return <ManagerHistoryView id={id} mgrLabel={mgr.label} onBack={() => setPhase("menu")} />;
   }
 
   if (phase === "openitems") {
@@ -3076,54 +3233,79 @@ function StrategyThreadCard({ thread, onStatusChange, onConvert, onThreadUpdated
   );
 }
 
-function AgendaCard({ meetingType }) {
+function SectionLabel({ n, children }) {
+  return (
+    <div style={{ display: "flex", alignItems: "baseline", gap: 8, margin: "20px 0 8px" }}>
+      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", fontWeight: 700 }}>{n}.</span>
+      <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)" }}>{children}</span>
+    </div>
+  );
+}
+
+function AgendaCard({ meetingType, highlighted }) {
   const managerIdForItems = meetingType === "ownership" ? "ownership" : meetingType;
+  const isOwnership = meetingType === "ownership";
   const label = MEETING_LABEL(meetingType);
   const [weekOf, setWeekOf] = useState(CURRENT_AGENDA_WEEK());
   const [openItems, setOpenItems] = useState([]);
-  const [agendaItems, setAgendaItems] = useState([]);
+  const [completedOI, setCompletedOI] = useState([]);
+  const [allAgendaItems, setAllAgendaItems] = useState([]);
   const [pastWeeks, setPastWeeks] = useState([CURRENT_AGENDA_WEEK()]);
   const [loading, setLoading] = useState(true);
+  const [sub, setSub] = useState(null);
+  const [subLoading, setSubLoading] = useState(true);
   const [newText, setNewText] = useState("");
+  const [newCategory, setNewCategory] = useState("");
   const [adding, setAdding] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [editText, setEditText] = useState("");
+  const [editCategory, setEditCategory] = useState("");
   const [newOIText, setNewOIText] = useState("");
   const [newOIDue, setNewOIDue] = useState("");
-  const [showRejected, setShowRejected] = useState(false);
 
-  const load = async (wk) => {
+  const load = async () => {
     setLoading(true);
-    const [oi, ai, weeksList] = await Promise.all([
+    const [oi, all, weeksList] = await Promise.all([
       getOpenItems(managerIdForItems),
-      getAgendaItems(meetingType, wk),
+      getAllAgendaItemsForMeeting(meetingType),
       getAgendaWeeks(meetingType),
     ]);
     setOpenItems(oi.filter(i => !i.completed));
-    setAgendaItems(ai);
+    setCompletedOI(oi.filter(i => i.completed));
+    setAllAgendaItems(all);
     const cw = CURRENT_AGENDA_WEEK();
     const wks = weeksList.includes(cw) ? weeksList : [cw, ...weeksList];
     setPastWeeks([...wks].sort((a, b) => b.localeCompare(a)));
     setLoading(false);
   };
 
-  useEffect(() => { load(weekOf); /* eslint-disable-next-line */ }, [weekOf, meetingType]);
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, [meetingType]);
+
+  useEffect(() => {
+    if (isOwnership) { setSub(null); setSubLoading(false); return; }
+    setSubLoading(true);
+    getSub(meetingType, weekKeyFromDateStr(weekOf)).then(d => { setSub(d); setSubLoading(false); });
+    /* eslint-disable-next-line */
+  }, [weekOf, meetingType]);
 
   const handleAddDiscussion = async () => {
     if (!newText.trim()) return;
-    const item = await addAgendaItem(meetingType, newText.trim(), "manual", "approved", weekOf);
-    if (item) setAgendaItems(prev => [...prev, item]);
-    setNewText(""); setAdding(false);
+    const item = await addAgendaItem(meetingType, newText.trim(), "manual", "approved", weekOf, newCategory || null);
+    if (item) setAllAgendaItems(prev => [...prev, item]);
+    setNewText(""); setNewCategory(""); setAdding(false);
   };
   const handleSaveEdit = async (id) => {
-    await updateAgendaItem(id, editText.trim());
-    setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, item_text: editText.trim() } : i));
+    await updateAgendaItem(id, editText.trim(), editCategory || null);
+    setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, item_text: editText.trim(), category: editCategory || null } : i));
     setEditingId(null);
   };
-  const handleApprove = async (id) => { await setAgendaItemStatus(id, "approved"); setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "approved" } : i)); };
-  const handleReject = async (id) => { await setAgendaItemStatus(id, "rejected"); setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "rejected" } : i)); };
-  const handleDeleteAgendaItem = async (id) => { await deleteAgendaItem(id); setAgendaItems(prev => prev.filter(i => i.id !== id)); };
-  const handleToggleVis = async (id, current) => { await toggleAgendaVisibility(id, !current); setAgendaItems(prev => prev.map(i => i.id === id ? { ...i, manager_visible: !current } : i)); };
+  const startEdit = (item) => { setEditingId(item.id); setEditText(item.item_text); setEditCategory(item.category || ""); };
+  const handleApprove = async (id) => { await setAgendaItemStatus(id, "approved"); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "approved" } : i)); };
+  const handleReject = async (id) => { await setAgendaItemStatus(id, "rejected"); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "rejected", resolved: false } : i)); };
+  const handleResolve = async (id) => { await resolveAgendaItem(id); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, resolved: true, resolved_at: new Date().toISOString() } : i)); };
+  const handleReopen = async (id) => { await reopenAgendaItem(id); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "approved", resolved: false, resolved_at: null } : i)); };
+  const handleDeleteAgendaItem = async (id) => { await deleteAgendaItem(id); setAllAgendaItems(prev => prev.filter(i => i.id !== id)); };
+  const handleToggleVis = async (id, current) => { await toggleAgendaVisibility(id, !current); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, manager_visible: !current } : i)); };
   const handleToggleOIVis = async (id, current) => { await toggleOpenItemVisibility(id, !current); setOpenItems(prev => prev.map(i => i.id === id ? { ...i, manager_visible: !current } : i)); };
   const handleAddOI = async () => {
     if (!newOIText.trim()) return;
@@ -3131,20 +3313,90 @@ function AgendaCard({ meetingType }) {
     if (item) setOpenItems(prev => [...prev, item]);
     setNewOIText(""); setNewOIDue("");
   };
-  const handleCompleteOI = async (id) => { await completeOpenItem(id); setOpenItems(prev => prev.filter(i => i.id !== id)); };
+  const handleCompleteOI = async (id) => {
+    await completeOpenItem(id);
+    setOpenItems(prev => {
+      const item = prev.find(i => i.id === id);
+      if (item) setCompletedOI(c => [...c, { ...item, completed: true, completed_at: new Date().toISOString() }]);
+      return prev.filter(i => i.id !== id);
+    });
+  };
   const handleDeleteOI = async (id) => { await deleteOpenItem(id); setOpenItems(prev => prev.filter(i => i.id !== id)); };
+  const handleUncompleteOI = async (id) => {
+    await uncompleteOpenItem(id);
+    setCompletedOI(prev => {
+      const item = prev.find(i => i.id === id);
+      if (item) setOpenItems(o => [...o, { ...item, completed: false, completed_at: null }]);
+      return prev.filter(i => i.id !== id);
+    });
+  };
 
-  const proposed = agendaItems.filter(i => i.status === "proposed");
-  const approved = agendaItems.filter(i => i.status === "approved");
-  const rejected = agendaItems.filter(i => i.status === "rejected");
+  // Living buckets — independent of the week selector, same philosophy as open_items:
+  // a topic keeps appearing until it's explicitly approved/rejected (proposed) or marked
+  // discussed/rejected (approved). The week selector only controls which week a *new* manual
+  // topic gets stamped with, and which week's brief submission the review section below shows.
+  const cw = CURRENT_AGENDA_WEEK();
+  const pending = allAgendaItems.filter(i => i.status === "proposed").sort((a, b) => a.week_of.localeCompare(b.week_of));
+  const activeAll = allAgendaItems.filter(i => i.status === "approved" && !i.resolved).sort((a, b) => a.week_of.localeCompare(b.week_of));
+  const carried = activeAll.filter(i => weeksBetween(i.week_of, cw) >= 1);
+  const newThisWeek = activeAll.filter(i => weeksBetween(i.week_of, cw) < 1);
+
+  // History — this IS scoped to the selected week (unlike the living buckets above), since this is
+  // what answers "what happened at this meeting": completed action items + discussion topics closed
+  // out (discussed or rejected) during that specific week. Flip the week selector to look back.
+  const historyTopics = allAgendaItems
+    .filter(i => (i.status === "rejected" || (i.status === "approved" && i.resolved)) && dateInWeek(i.resolved_at || i.updated_at, weekOf))
+    .map(i => ({ kind: "topic", id: i.id, text: i.item_text, category: i.category, when: i.resolved_at || i.updated_at, closeType: i.status === "rejected" ? "Rejected" : "Discussed" }));
+  const historyCompletedOI = completedOI
+    .filter(i => dateInWeek(i.completed_at, weekOf))
+    .map(i => ({ kind: "action_item", id: i.id, text: i.item_text, when: i.completed_at, closeType: "Completed" }));
+  const historyForWeek = [...historyTopics, ...historyCompletedOI].sort((a, b) => new Date(b.when) - new Date(a.when));
+
+  // Problems & Escalations — pulled from the selected week's brief submission (managers only)
+  // plus any currently-overdue open action items (always "now", like the Open Action Items section).
+  const overdueItems = openItems.filter(i => i.due_date && daysUntil(i.due_date) < 0);
+  const s = sub || {};
+  const flagObstacle = !isOwnership && s.obstacle_followup === "Yes, needs CEO input" && s.obstacle;
+  const flagEscalation = !isOwnership && s.escalation && s.escalation.toLowerCase() !== "none";
+  const flagMaintenance = !isOwnership && s.maintenance && s.maintenance.toLowerCase() !== "none";
+  const flagOperational = !isOwnership && s.operational_issues && s.operational_issues.toLowerCase() !== "none";
+  const problemCount = overdueItems.length + [flagObstacle, flagEscalation, flagMaintenance, flagOperational].filter(Boolean).length;
 
   const weekLabel = (wk) => { const d = new Date(wk + "T00:00:00"); const end = new Date(d); end.setDate(d.getDate() + 6); return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ${end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`; };
 
+  const DiscussionRow = ({ item, carriedWeeks }) => (
+    <div style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderBottom: "1px solid #f0f0f0" }}>
+      {editingId === item.id ? (
+        <div style={{ flex: 1 }}>
+          <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={2} style={{ width: "100%", fontSize: 13, padding: 6, border: "1px solid var(--border)", borderRadius: 4, marginBottom: 6 }} />
+          <div style={{ display: "flex", gap: 6 }}>
+            <CategorySelect value={editCategory} onChange={setEditCategory} />
+            <button onClick={() => handleSaveEdit(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#333", color: "#fff", cursor: "pointer" }}>Save</button>
+            <button onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div style={{ flex: 1, fontSize: 13, color: "var(--ink3)" }}>
+            {item.item_text}
+            <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase" }}>{item.source}</span>
+            <CategoryChip category={item.category} />
+            {carriedWeeks > 0 && <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "#92400e", background: "#fef3c7", padding: "1px 6px", borderRadius: 3 }}>↩ carried {carriedWeeks} wk{carriedWeeks > 1 ? "s" : ""}</span>}
+          </div>
+          <button title="Mark discussed — moves to closed log" onClick={() => handleResolve(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 13, color: "#1a4a2e" }}>✓</button>
+          <button onClick={() => startEdit(item)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#999" }}>✎</button>
+          <button title={item.manager_visible ? "Visible to manager preview — click to hide" : "Hidden from manager preview — click to show"} onClick={() => handleToggleVis(item.id, item.manager_visible)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 13 }}>{item.manager_visible ? "👁" : "🔒"}</button>
+          <button onClick={() => handleReject(item.id)} style={{ border: "none", background: "none", cursor: "pointer", color: "#c0392b", fontSize: 12 }}>✕</button>
+        </>
+      )}
+    </div>
+  );
+
   return (
-    <div className="mgr-collapse" style={{ marginBottom: 14 }}>
+    <div id={`agenda-${meetingType}`} className="mgr-collapse" style={{ marginBottom: 14, boxShadow: highlighted ? "0 0 0 3px #1a4a2e" : "none", transition: "box-shadow .4s ease" }}>
       <div style={{ padding: "14px 16px", borderBottom: "1px solid var(--border)" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)" }}>{label}</div>
+          <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 17, fontWeight: 700, color: "var(--ink)" }}>{label} — Agenda</div>
           <select value={weekOf} onChange={e => setWeekOf(e.target.value)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, padding: "4px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff" }}>
             {pastWeeks.map(wk => <option key={wk} value={wk}>{weekLabel(wk)}{wk === CURRENT_AGENDA_WEEK() ? " (This Week)" : ""}</option>)}
           </select>
@@ -3153,9 +3405,8 @@ function AgendaCard({ meetingType }) {
 
       {loading ? <div className="empty" style={{ padding: 16 }}>Loading…</div> : (
         <div style={{ padding: "14px 16px" }}>
-          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 8 }}>
-            Open Action Items ({openItems.length})
-          </div>
+
+          <SectionLabel n={1}>Review of Prior Action Items ({openItems.length})</SectionLabel>
           {openItems.length === 0 && <div className="empty" style={{ marginBottom: 10 }}>No open action items.</div>}
           {openItems.map(item => (
             <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderBottom: "1px solid #f0f0f0" }}>
@@ -3174,17 +3425,46 @@ function AgendaCard({ meetingType }) {
             <button onClick={handleAddOI} style={{ padding: "6px 12px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", fontSize: 12, cursor: "pointer" }}>Add</button>
           </div>
 
-          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "18px 0 8px" }}>
-            Discussion Topics ({approved.length}{proposed.length ? `, ${proposed.length} pending` : ""})
-          </div>
+          {!isOwnership && (
+            <>
+              <SectionLabel n={2}>Brief Submission Review — {weekLabel(weekOf)}</SectionLabel>
+              {subLoading ? (
+                <div className="empty">Loading submission…</div>
+              ) : !sub ? (
+                <div className="empty" style={{ display: "flex", alignItems: "center", gap: 8 }}><span className="badge badge-r">Not Submitted</span> No brief on file for this week.</div>
+              ) : (
+                <div>
+                  <div style={{ marginBottom: 8 }}><span className="badge badge-g">Submitted</span></div>
+                  {sub.week_outlook && <div className="r-block" style={{ marginBottom: 8 }}><div className="r-q">Week Outlook</div><div className="r-text">{sub.week_outlook}</div></div>}
+                  {sub.priorities && <div className="r-block"><div className="r-q">Top 3 Priorities</div><div className="r-text" style={{ whiteSpace: "pre-line" }}>{sub.priorities}</div></div>}
+                </div>
+              )}
+            </>
+          )}
 
-          {proposed.map(item => (
+          <SectionLabel n={isOwnership ? 2 : 3}>Problems &amp; Escalations This Week ({problemCount})</SectionLabel>
+          {problemCount === 0 && <div className="empty" style={{ marginBottom: 8 }}>No flagged problems this week.</div>}
+          {overdueItems.map(item => (
+            <div key={item.id} className="flag flag-warn" style={{ marginBottom: 8 }}>
+              <div className="flag-lbl">Overdue Action Item</div>
+              <div className="flag-text">{item.item_text} <span style={{ fontWeight: 400, fontSize: 12 }}>— was due {item.due_date}</span></div>
+            </div>
+          ))}
+          {flagObstacle && <div className="flag" style={{ marginBottom: 8 }}><div className="flag-lbl">Flagged for CEO Follow-Up</div><div className="flag-text">{s.obstacle}</div></div>}
+          {flagEscalation && <div className="flag flag-warn" style={{ marginBottom: 8 }}><div className="flag-lbl">Ownership Decision Required</div><div className="flag-text">{s.escalation}</div></div>}
+          {flagMaintenance && <div className="flag flag-warn" style={{ marginBottom: 8 }}><div className="flag-lbl">Maintenance / Facility Issue</div><div className="flag-text">{s.maintenance}</div></div>}
+          {flagOperational && <div className="flag flag-warn" style={{ marginBottom: 8 }}><div className="flag-lbl">Operational Issue</div><div className="flag-text">{s.operational_issues}</div></div>}
+
+          <SectionLabel n={isOwnership ? 3 : 4}>Discussion Topics ({activeAll.length}{pending.length ? `, ${pending.length} pending` : ""})</SectionLabel>
+
+          {pending.map(item => (
             <div key={item.id} style={{ background: "#fef9e7", border: "1px solid #f0e0a0", borderRadius: 5, padding: "8px 10px", marginBottom: 6 }}>
-              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", color: "#92400e", fontWeight: 600, marginBottom: 4 }}>Proposed — {item.source}</div>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", color: "#92400e", fontWeight: 600, marginBottom: 4 }}>Proposed — {item.source}<CategoryChip category={item.category} /></div>
               {editingId === item.id ? (
                 <div>
-                  <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={2} style={{ width: "100%", fontSize: 13, padding: 6, border: "1px solid var(--border)", borderRadius: 4 }} />
-                  <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                  <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={2} style={{ width: "100%", fontSize: 13, padding: 6, border: "1px solid var(--border)", borderRadius: 4, marginBottom: 6 }} />
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <CategorySelect value={editCategory} onChange={setEditCategory} />
                     <button onClick={() => handleSaveEdit(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#333", color: "#fff", cursor: "pointer" }}>Save</button>
                     <button onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Cancel</button>
                   </div>
@@ -3194,7 +3474,7 @@ function AgendaCard({ meetingType }) {
                   <div style={{ fontSize: 13, color: "var(--ink3)", marginBottom: 6 }}>{item.item_text}</div>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button onClick={() => handleApprove(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", cursor: "pointer" }}>Approve</button>
-                    <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Edit</button>
+                    <button onClick={() => startEdit(item)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Edit</button>
                     <button onClick={() => handleReject(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "#c0392b", cursor: "pointer" }}>Reject</button>
                   </div>
                 </>
@@ -3202,50 +3482,57 @@ function AgendaCard({ meetingType }) {
             </div>
           ))}
 
-          {approved.map(item => (
-            <div key={item.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0", borderBottom: "1px solid #f0f0f0" }}>
-              {editingId === item.id ? (
-                <div style={{ flex: 1 }}>
-                  <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={2} style={{ width: "100%", fontSize: 13, padding: 6, border: "1px solid var(--border)", borderRadius: 4 }} />
-                  <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
-                    <button onClick={() => handleSaveEdit(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#333", color: "#fff", cursor: "pointer" }}>Save</button>
-                    <button onClick={() => setEditingId(null)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Cancel</button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div style={{ flex: 1, fontSize: 13, color: "var(--ink3)" }}>
-                    {item.item_text}
-                    <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", textTransform: "uppercase" }}>{item.source}</span>
-                  </div>
-                  <button onClick={() => { setEditingId(item.id); setEditText(item.item_text); }} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 12, color: "#999" }}>✎</button>
-                  <button title={item.manager_visible ? "Visible to manager preview — click to hide" : "Hidden from manager preview — click to show"} onClick={() => handleToggleVis(item.id, item.manager_visible)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 13 }}>{item.manager_visible ? "👁" : "🔒"}</button>
-                  <button onClick={() => handleDeleteAgendaItem(item.id)} style={{ border: "none", background: "none", cursor: "pointer", color: "#999", fontSize: 12 }}>✕</button>
-                </>
-              )}
+          {carried.length > 0 && (
+            <div style={{ marginBottom: 4 }}>
+              <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "#92400e", marginBottom: 4 }}>Carried Over — Still Open</div>
+              {carried.map(item => <DiscussionRow key={item.id} item={item} carriedWeeks={weeksBetween(item.week_of, cw)} />)}
             </div>
-          ))}
-          {approved.length === 0 && proposed.length === 0 && <div className="empty" style={{ marginBottom: 8 }}>No discussion topics yet.</div>}
+          )}
+
+          {newThisWeek.length > 0 && (
+            <div style={{ marginTop: carried.length ? 12 : 0, marginBottom: 4 }}>
+              {carried.length > 0 && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 4 }}>New This Week</div>}
+              {newThisWeek.map(item => <DiscussionRow key={item.id} item={item} carriedWeeks={0} />)}
+            </div>
+          )}
+
+          {activeAll.length === 0 && pending.length === 0 && <div className="empty" style={{ marginBottom: 8 }}>No discussion topics yet.</div>}
 
           {adding ? (
-            <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
-              <input value={newText} onChange={e => setNewText(e.target.value)} placeholder="Add discussion topic…" autoFocus style={{ flex: 1, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} onKeyDown={e => e.key === "Enter" && handleAddDiscussion()} />
+            <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+              <input value={newText} onChange={e => setNewText(e.target.value)} placeholder="Add discussion topic…" autoFocus style={{ flex: 1, minWidth: 180, fontSize: 13, padding: "6px 8px", border: "1px solid var(--border)", borderRadius: 4 }} onKeyDown={e => e.key === "Enter" && handleAddDiscussion()} />
+              <CategorySelect value={newCategory} onChange={setNewCategory} />
               <button onClick={handleAddDiscussion} style={{ padding: "6px 12px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", fontSize: 12, cursor: "pointer" }}>Add</button>
-              <button onClick={() => { setAdding(false); setNewText(""); }} style={{ padding: "6px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", fontSize: 12, cursor: "pointer" }}>Cancel</button>
+              <button onClick={() => { setAdding(false); setNewText(""); setNewCategory(""); }} style={{ padding: "6px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", fontSize: 12, cursor: "pointer" }}>Cancel</button>
             </div>
           ) : (
             <button onClick={() => setAdding(true)} style={{ marginTop: 8, fontSize: 12, padding: "5px 12px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>+ Add Discussion Topic</button>
           )}
 
-          {rejected.length > 0 && (
-            <div style={{ marginTop: 14 }}>
-              <span onClick={() => setShowRejected(s => !s)} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--ink4)", cursor: "pointer", textDecoration: "underline" }}>{showRejected ? "Hide" : "Show"} rejected ({rejected.length})</span>
-              {showRejected && rejected.map(item => (
-                <div key={item.id} style={{ display: "flex", justifyContent: "space-between", padding: "6px 0", fontSize: 12, color: "#999" }}>
-                  <span style={{ textDecoration: "line-through" }}>{item.item_text}</span>
-                  <span style={{ display: "flex", gap: 6 }}>
-                    <button onClick={() => handleApprove(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#1a4a2e" }}>Restore</button>
-                    <button onClick={() => handleDeleteAgendaItem(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#c0392b" }}>Delete</button>
+          <SectionLabel n={isOwnership ? 4 : 5}>Meeting History — {weekLabel(weekOf)} ({historyForWeek.length})</SectionLabel>
+          {historyForWeek.length === 0 ? (
+            <div className="empty" style={{ marginBottom: 8 }}>Nothing completed or closed out during this week. Pick a different week above to look further back.</div>
+          ) : (
+            <div>
+              {historyForWeek.map(item => (
+                <div key={`${item.kind}-${item.id}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", padding: "6px 0", fontSize: 12, color: "#999", gap: 8, borderBottom: "1px solid #f5f5f5" }}>
+                  <span style={{ textDecoration: item.kind === "action_item" ? "none" : "line-through" }}>
+                    {item.text}
+                    {item.category && <CategoryChip category={item.category} />}
+                    <span style={{ marginLeft: 8, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>{new Date(item.when).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</span>
+                  </span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                    <span className={`badge ${item.closeType === "Rejected" ? "badge-r" : "badge-g"}`} style={{ fontSize: 8 }}>{item.closeType}</span>
+                    {item.kind === "topic" ? (
+                      item.closeType === "Rejected" ? (
+                        <button onClick={() => handleApprove(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#1a4a2e" }}>Restore</button>
+                      ) : (
+                        <button onClick={() => handleReopen(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#1a4a2e" }}>Reopen</button>
+                      )
+                    ) : (
+                      <button onClick={() => handleUncompleteOI(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#1a4a2e" }}>Reopen</button>
+                    )}
+                    {item.kind === "topic" && <button onClick={() => handleDeleteAgendaItem(item.id)} style={{ border: "none", background: "none", cursor: "pointer", fontSize: 11, color: "#c0392b" }}>Delete</button>}
                   </span>
                 </div>
               ))}
@@ -3259,7 +3546,24 @@ function AgendaCard({ meetingType }) {
 
 function Dashboard({ onLogout }) {
   const WEEK_OPTIONS = getPastWeekKeys(12);
-  const [tab, setTab] = useState("overview");
+  // Deep-link support: #manage or #manage-[meetingType] (e.g. #manage-tamara, #manage-ownership),
+  // used by the daily brief email's per-meeting synopsis lines.
+  const deepLink = (() => {
+    const h = window.location.hash.replace("#", "");
+    if (!h.startsWith("manage")) return { tab: null, meeting: null };
+    const parts = h.split("-");
+    return { tab: "manage", meeting: parts.length > 1 ? parts.slice(1).join("-") : null };
+  })();
+  const [tab, setTab] = useState(deepLink.tab || "overview");
+  const [highlightMeeting, setHighlightMeeting] = useState(deepLink.meeting);
+  useEffect(() => {
+    if (!deepLink.meeting) return;
+    const el = document.getElementById(`agenda-${deepLink.meeting}`);
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+    const t = setTimeout(() => setHighlightMeeting(null), 3000);
+    return () => clearTimeout(t);
+    /* eslint-disable-next-line */
+  }, []);
   const [subs, setSubs] = useState({});
   const [loading, setLoading] = useState(true);
   const [selectedWeek, setSelectedWeek] = useState(WEEK_OPTIONS[0].key);
@@ -3812,8 +4116,8 @@ function Dashboard({ onLogout }) {
       {tab === "manage" && (
         <div>
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Meeting Agendas</div>
-          <AgendaCard meetingType="ownership" />
-          {Object.keys(MANAGERS).map(id => <AgendaCard key={id} meetingType={id} />)}
+          <AgendaCard meetingType="ownership" highlighted={highlightMeeting === "ownership"} />
+          {Object.keys(MANAGERS).map(id => <AgendaCard key={id} meetingType={id} highlighted={highlightMeeting === id} />)}
 
           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "26px 0 12px", borderTop: "1px solid var(--border)", paddingTop: 20 }}>Manager Submission History</div>
           {Object.keys(MANAGERS).map(id => {
