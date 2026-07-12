@@ -157,6 +157,9 @@ async function saveDevFocus(managerId, focusText) {
 async function saveSub(id, data) {
   try { await supabase.from("submissions").upsert({ manager_id: id, week_key: WEEK_KEY(), data: { ...data, ts: new Date().toISOString(), week: WEEK_KEY(), id } }, { onConflict: "manager_id,week_key" }); } catch (e) { console.error(e); }
 }
+async function updateSub(id, weekKey, data) {
+  try { await supabase.from("submissions").update({ data }).eq("manager_id", id).eq("week_key", weekKey); } catch (e) { console.error(e); }
+}
 async function getSub(id, week) {
   try { const { data } = await supabase.from("submissions").select("data").eq("manager_id", id).eq("week_key", week).maybeSingle(); return data ? data.data : null; } catch { return null; }
 }
@@ -274,6 +277,13 @@ const CategorySelect = ({ value, onChange }) => (
     {Object.entries(AGENDA_CATEGORIES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
   </select>
 );
+// Lets the CEO move a proposed topic to a different manager's meeting before approving it —
+// the auto-scan can misjudge who a topic belongs to, this is the correction path.
+const MeetingSelect = ({ value, onChange }) => (
+  <select value={value} onChange={e => onChange(e.target.value)} style={{ fontSize: 12, padding: "5px 8px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff" }}>
+    {MEETING_TYPES.map(mt => <option key={mt} value={mt}>{MEETING_LABEL(mt)}</option>)}
+  </select>
+);
 const CategoryChip = ({ category }) => {
   const c = AGENDA_CATEGORIES[category];
   if (!c) return null;
@@ -306,6 +316,11 @@ async function updateAgendaItem(id, itemText, category) {
 }
 async function setAgendaItemStatus(id, status) {
   try { await supabase.from("agenda_items").update({ status, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
+}
+// Reassigns a proposed topic to a different manager's meeting — used when the auto-scan
+// (or the CEO) guesses wrong about whose agenda a topic belongs on.
+async function updateAgendaItemMeeting(id, meetingType) {
+  try { await supabase.from("agenda_items").update({ meeting_type: meetingType, updated_at: new Date().toISOString() }).eq("id", id); } catch (e) { console.error(e); }
 }
 async function deleteAgendaItem(id) {
   try { await supabase.from("agenda_items").delete().eq("id", id); } catch (e) { console.error(e); }
@@ -2180,12 +2195,38 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
 }
 
 // ── MGR BRIEF CARD (module-level to prevent focus loss on re-render) ──────────
-function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote }) {
+function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote, canEdit, onSaveEdit }) {
   const m = MANAGERS[id]; const s = sub;
   const [expanded, setExpanded] = useState(false);
   const [prevSub, setPrevSub] = useState(null);
   const [prevSubFetched, setPrevSubFetched] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [edits, setEdits] = useState({});
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editSaved, setEditSaved] = useState(false);
   const qs = QUESTIONS()[id];
+
+  const startEditMode = () => { setEdits({}); setEditMode(true); setEditSaved(false); };
+  const cancelEditMode = () => { setEdits({}); setEditMode(false); };
+  const setFieldEdit = (fid, val) => setEdits(prev => ({ ...prev, [fid]: val }));
+  const saveEdits = async () => {
+    if (!onSaveEdit) return;
+    if (Object.keys(edits).length === 0) { setEditMode(false); return; }
+    setSavingEdit(true);
+    const merged = { ...s, ...edits, edited_at: new Date().toISOString(), edited_by: "CEO" };
+    await onSaveEdit(id, selectedWeek, merged);
+    setSavingEdit(false);
+    setEditMode(false);
+    setEdits({});
+    setEditSaved(true);
+    setTimeout(() => setEditSaved(false), 3000);
+  };
+  function EditField({ fid, display }) {
+    if (!editMode) return <>{display}</>;
+    const val = edits[fid] !== undefined ? edits[fid] : (s[fid] ?? "");
+    return <input value={val} onChange={e => setFieldEdit(fid, e.target.value)}
+      style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 13, padding: "4px 6px", border: "1px solid var(--border)", borderRadius: 4, width: 92, background: "#fff", color: "var(--ink)" }} />;
+  }
 
   useEffect(() => {
     if (!expanded || prevSubFetched) return;
@@ -2215,6 +2256,19 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
         <div className="mgr-collapse-body" style={{ padding: 22 }}>
           {!s ? <div className="no-sub">No brief submitted for {selectedWeek}.</div> : (
             <div>
+              {canEdit && (
+                <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 8, marginBottom: 14 }}>
+                  {editSaved && <span style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "var(--green)" }}>✓ Saved</span>}
+                  {!editMode ? (
+                    <button className="btn btn-ghost btn-sm" onClick={startEditMode}>✎ Edit Numbers</button>
+                  ) : (
+                    <>
+                      <button className="btn btn-ghost btn-sm" onClick={cancelEditMode} disabled={savingEdit}>Cancel</button>
+                      <button className="btn btn-sm" onClick={saveEdits} disabled={savingEdit}>{savingEdit ? "Saving…" : "Save Changes"}</button>
+                    </>
+                  )}
+                </div>
+              )}
               {qs?.kpis?.some(q => s[q.id] != null && s[q.id] !== "") && (
                 <div style={{ marginBottom: 18 }}>
                   <div className="r-lbl" style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink4)", marginBottom: 8 }}>{qs?.kpiPeriod === "prior_week" ? "Prior Week" : "Prior Year Same Week — use these to set targets for the coming week"}</div>
@@ -2245,7 +2299,7 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                           }
                         }
                       }
-                      return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val">{display}</div>{deltaEl}</div>;
+                      return <div key={q.id} className="kpi"><div className="kpi-lbl">{shortLbl}</div><div className="kpi-val"><EditField fid={q.id} display={display} /></div>{deltaEl}</div>;
                     })}
                   </div>
                 </div>
@@ -2255,21 +2309,21 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
                   <div className="kpi-grid">
                     {[
-                      { lbl: "Sales",           pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}`,                    goodDir: "up" },
-                      { lbl: "Labor %",         pw: s.pw_labor_pct,        pyp: s.pyp_labor_pct,        fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
-                      { lbl: "Transactions",    pw: s.pw_txn_count,        pyp: s.pyp_txn_count,        fmt: v => v,                                                                              goodDir: "up" },
-                      { lbl: "Avg Basket",      pw: s.pw_avg_basket,       pyp: s.pyp_avg_basket,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
-                      { lbl: "Avg Items/Sale",  pw: s.pw_avg_items,        pyp: s.pyp_avg_items,        fmt: v => v,                                                                              goodDir: "up" },
-                      { lbl: "Top Category",    pw: s.pw_top_cat,          pyp: s.pyp_top_cat,          fmt: v => v },
-                      { lbl: "Food Cost %",     pw: s.pw_food_cost_pct,    pyp: s.pyp_food_cost_pct,    fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
-                      { lbl: "Delivery Orders", pw: s.pw_orders,           pyp: s.pyp_orders,           fmt: v => v,                                                                              goodDir: "up" },
-                      { lbl: "Delivery Sales",  pw: s.pw_total_sales,      pyp: s.pyp_total_sales,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; },   goodDir: "up" },
-                      { lbl: "Avg Order",       pw: s.pw_avg_order,        pyp: s.pyp_avg_order,        fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
-                      { lbl: "Fulfillment %",   pw: s.pw_fulfill,          pyp: s.pyp_fulfill,          fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
-                      { lbl: "Items/Order",     pw: s.pw_items_per_order,  pyp: s.pyp_items_per_order,  fmt: v => v,                                                                              goodDir: "up" },
-                      { lbl: "Top Item",        pw: s.pw_top_1,            pyp: s.pyp_top_1,            fmt: v => v },
-                      { lbl: "Email 1 Open %",  pw: s.pw_email1_open,      pyp: s.pyp_email1_open,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
-                      { lbl: "Email 1 CTR %",   pw: s.pw_email1_ctr,       pyp: s.pyp_email1_ctr,       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
+                      { lbl: "Sales",           pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, pwKey: (s.pw_sales != null && s.pw_sales !== "") ? "pw_sales" : "pw_kitchen_sales", pypKey: (s.pyp_sales != null && s.pyp_sales !== "") ? "pyp_sales" : "pyp_kitchen_sales", fmt: v => `$${parseNum(v).toLocaleString()}`,                    goodDir: "up" },
+                      { lbl: "Labor %",         pw: s.pw_labor_pct,        pyp: s.pyp_labor_pct,        pwKey: "pw_labor_pct",        pypKey: "pyp_labor_pct",        fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
+                      { lbl: "Transactions",    pw: s.pw_txn_count,        pyp: s.pyp_txn_count,        pwKey: "pw_txn_count",        pypKey: "pyp_txn_count",        fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Avg Basket",      pw: s.pw_avg_basket,       pyp: s.pyp_avg_basket,       pwKey: "pw_avg_basket",       pypKey: "pyp_avg_basket",       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
+                      { lbl: "Avg Items/Sale",  pw: s.pw_avg_items,        pyp: s.pyp_avg_items,        pwKey: "pw_avg_items",        pypKey: "pyp_avg_items",        fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Top Category",    pw: s.pw_top_cat,          pyp: s.pyp_top_cat,          pwKey: "pw_top_cat",          pypKey: "pyp_top_cat",          fmt: v => v },
+                      { lbl: "Food Cost %",     pw: s.pw_food_cost_pct,    pyp: s.pyp_food_cost_pct,    pwKey: "pw_food_cost_pct",    pypKey: "pyp_food_cost_pct",    fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
+                      { lbl: "Delivery Orders", pw: s.pw_orders,           pyp: s.pyp_orders,           pwKey: "pw_orders",           pypKey: "pyp_orders",           fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Delivery Sales",  pw: s.pw_total_sales,      pyp: s.pyp_total_sales,      pwKey: "pw_total_sales",      pypKey: "pyp_total_sales",      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toLocaleString()}`; },   goodDir: "up" },
+                      { lbl: "Avg Order",       pw: s.pw_avg_order,        pyp: s.pyp_avg_order,        pwKey: "pw_avg_order",        pypKey: "pyp_avg_order",        fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
+                      { lbl: "Fulfillment %",   pw: s.pw_fulfill,          pyp: s.pyp_fulfill,          pwKey: "pw_fulfill",          pypKey: "pyp_fulfill",          fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
+                      { lbl: "Items/Order",     pw: s.pw_items_per_order,  pyp: s.pyp_items_per_order,  pwKey: "pw_items_per_order",  pypKey: "pyp_items_per_order",  fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Top Item",        pw: s.pw_top_1,            pyp: s.pyp_top_1,            pwKey: "pw_top_1",            pypKey: "pyp_top_1",            fmt: v => v },
+                      { lbl: "Email 1 Open %",  pw: s.pw_email1_open,      pyp: s.pyp_email1_open,      pwKey: "pw_email1_open",      pypKey: "pyp_email1_open",      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
+                      { lbl: "Email 1 CTR %",   pw: s.pw_email1_ctr,       pyp: s.pyp_email1_ctr,       pwKey: "pw_email1_ctr",       pypKey: "pyp_email1_ctr",       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `${n}%`; },                    goodDir: "up" },
                     ].filter(r => r.pw != null && r.pw !== "").map(r => {
                       let pctEl = null;
                       if (r.goodDir && r.pyp != null && r.pyp !== "") {
@@ -2286,10 +2340,10 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                       return (
                       <div key={r.lbl} className="kpi">
                         <div className="kpi-lbl">{r.lbl}</div>
-                        <div className="kpi-val">{r.fmt(r.pw)}</div>
+                        <div className="kpi-val"><EditField fid={r.pwKey} display={r.fmt(r.pw)} /></div>
                         <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 1 }}>PW</div>
                         {r.pyp != null && r.pyp !== "" && <>
-                          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}>{r.fmt(r.pyp)}</div>
+                          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, color: "var(--ink3)", marginTop: 5 }}><EditField fid={r.pypKey} display={r.fmt(r.pyp)} /></div>
                           <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)" }}>PY same wk</div>
                         </>}
                         {pctEl}
@@ -2364,7 +2418,7 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                                 <div style={{ color: "var(--ink2)", fontWeight: 500 }}>{q.label}</div>
                                 {q.definition && <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, color: "var(--ink4)", marginTop: 2, lineHeight: 1.4 }}>{q.definition.split(".")[0]}.</div>}
                               </td>
-                              <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "var(--ink)" }}>{cur}</td>
+                              <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: "var(--ink)" }}><EditField fid={q.id} display={cur} /></td>
                               <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", color: "var(--ink4)" }}>{prev !== null && !isNaN(prev) ? prev : "—"}</td>
                               <td style={{ padding: "6px 8px", textAlign: "right", fontFamily: "'IBM Plex Mono', monospace", fontWeight: 700, color: dColor }}>
                                 {delta !== null ? (delta === 0 ? "—" : delta > 0 ? `+${delta}` : String(delta)) : "—"}
@@ -3307,6 +3361,14 @@ function AgendaCard({ meetingType, highlighted }) {
     setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, item_text: editText.trim(), category: editCategory || null } : i));
     setEditingId(null);
   };
+  // Reassigning off this meeting removes the item from local state immediately — getAllAgendaItemsForMeeting
+  // is scoped to a single meeting_type, so once it's moved it no longer belongs on this card.
+  const handleReassign = async (id, newMeetingType) => {
+    if (newMeetingType === meetingType) return;
+    await updateAgendaItemMeeting(id, newMeetingType);
+    setAllAgendaItems(prev => prev.filter(i => i.id !== id));
+    setEditingId(null);
+  };
   const startEdit = (item) => { setEditingId(item.id); setEditText(item.item_text); setEditCategory(item.category || ""); };
   const handleApprove = async (id) => { await setAgendaItemStatus(id, "approved"); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "approved" } : i)); };
   const handleReject = async (id) => { await setAgendaItemStatus(id, "rejected"); setAllAgendaItems(prev => prev.map(i => i.id === id ? { ...i, status: "rejected", resolved: false } : i)); };
@@ -3490,10 +3552,11 @@ function AgendaCard({ meetingType, highlighted }) {
               ) : (
                 <>
                   <div style={{ fontSize: 13, color: "var(--ink3)", marginBottom: 6 }}>{item.item_text}</div>
-                  <div style={{ display: "flex", gap: 6 }}>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                     <button onClick={() => handleApprove(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "none", borderRadius: 4, background: "#1a4a2e", color: "#fff", cursor: "pointer" }}>Approve</button>
                     <button onClick={() => startEdit(item)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", cursor: "pointer" }}>Edit</button>
                     <button onClick={() => handleReject(item.id)} style={{ fontSize: 11, padding: "4px 10px", border: "1px solid var(--border)", borderRadius: 4, background: "#fff", color: "#c0392b", cursor: "pointer" }}>Reject</button>
+                    <MeetingSelect value={meetingType} onChange={mt => handleReassign(item.id, mt)} />
                   </div>
                 </>
               )}
@@ -3741,6 +3804,11 @@ function Dashboard({ onLogout }) {
     setDeleteTarget(null); setDeleting(false);
   };
 
+  const handleUpdateSub = async (id, weekKey, newData) => {
+    await updateSub(id, weekKey, newData);
+    setSubs(prev => ({ ...prev, [id]: newData }));
+  };
+
   const handleAddOI = async (managerId) => {
     const text = (newItemText[managerId] || "").trim();
     const due = newItemDue[managerId] || "";
@@ -3969,7 +4037,7 @@ function Dashboard({ onLogout }) {
       )}
 
       {tab === "submissions" && (
-        <div>{Object.keys(MANAGERS).map(id => <MgrBriefCard key={id} id={id} sub={subs[id]} selectedWeek={selectedWeek} ceoNotes={ceoNotes} setCeoNotes={setCeoNotes} noteSaved={noteSaved} handleSaveCEONote={handleSaveCEONote} />)}</div>
+        <div>{Object.keys(MANAGERS).map(id => <MgrBriefCard key={id} id={id} sub={subs[id]} selectedWeek={selectedWeek} ceoNotes={ceoNotes} setCeoNotes={setCeoNotes} noteSaved={noteSaved} handleSaveCEONote={handleSaveCEONote} canEdit={true} onSaveEdit={handleUpdateSub} />)}</div>
       )}
 
       {tab === "strategy" && (
