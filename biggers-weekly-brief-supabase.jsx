@@ -454,13 +454,17 @@ const QUESTIONS = () => ({
       { id: "ly_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_YEAR_WEEK().label}`,   type: "number", placeholder: "Add up that week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 24" },
     ],
     retrospective: [
-      { id: "pw_bar_sales",    label: `Bar Sales — ${PRIOR_WEEK().label}`,            type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 3200" },
-      { id: "pw_labor_pct",    label: `Bar Labor % — ${PRIOR_WEEK().label}`,          type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 18" },
-      { id: "pw_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_WEEK().label}`,     type: "number", placeholder: "Add up last week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 26" },
-      { id: "pw_events",       label: `Events or Music Nights Run — ${PRIOR_WEEK().label}`, type: "number", placeholder: "How many paid or scheduled events ran last week. e.g. 3" },
-      { id: "pw_top_seller",   label: `Top Selling Item — ${PRIOR_WEEK().label}`,     type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Frosé" },
+      { id: "pw_bar_sales",     label: `Bar Sales — ${PRIOR_WEEK().label}`,                       type: "number", placeholder: "Clover → Reports → Sales Summary. Filter by Bar category. Set date range to dates above. e.g. 3200" },
+      { id: "pyp_bar_sales",    label: `Bar Sales — ${PRIOR_YEAR_PRIOR_WEEK().label}`,            type: "number", placeholder: "Prior year same week. Clover → Reports → Sales Summary. Filter by Bar category. Set date range above. e.g. 2900" },
+      { id: "pw_labor_pct",     label: `Bar Labor % — ${PRIOR_WEEK().label}`,                     type: "number", placeholder: "Homebase → Reports → Labor vs Sales. Filter bar staff only. Set same dates. e.g. 18" },
+      { id: "pyp_labor_pct",    label: `Bar Labor % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,          type: "number", placeholder: "Prior year same week. Homebase → same report, filter bar staff, set prior year date range. e.g. 21" },
+      { id: "pw_bev_cost_pct",  label: `Beverage Cost % — ${PRIOR_WEEK().label}`,                 type: "number", placeholder: "Add up last week's bar invoices. Divide by bar sales. Multiply by 100. e.g. 26" },
+      { id: "pyp_bev_cost_pct", label: `Beverage Cost % — ${PRIOR_YEAR_PRIOR_WEEK().label}`,      type: "number", placeholder: "Prior year same week beverage cost %. e.g. 24" },
+      { id: "pw_events",        label: `Events or Music Nights Run — ${PRIOR_WEEK().label}`,      type: "number", placeholder: "How many paid or scheduled events ran last week. e.g. 3" },
+      { id: "pyp_events",       label: `Events or Music Nights Run — ${PRIOR_YEAR_PRIOR_WEEK().label}`, type: "number", placeholder: "Prior year same week event count. e.g. 2" },
+      { id: "pw_top_seller",    label: `Top Selling Item — ${PRIOR_WEEK().label}`,                type: "text",   placeholder: "Clover → Reports → Items. Filter bar category. e.g. Frosé" },
+      { id: "pyp_top_seller",   label: `Top Selling Item — ${PRIOR_YEAR_PRIOR_WEEK().label}`,     type: "text",   placeholder: "Prior year same week top seller. e.g. Local IPA" },
     ],
-    retrospective_simple: true,
     narrative: [
       { id: "week_outlook", label: "Based on last year's numbers, what do you anticipate this year's numbers to look like?", type: "textarea", good: "Last year this week we did $2,900 with two music nights. Same schedule this year. I am promoting Thursday Run Club on Instagram by Wednesday and putting a drink special on the board Friday open to capture early traffic. Target is $3,400.", bad: "Should be similar to last year. We will see how it goes." },
       { id: "upcoming_events", label: `What holidays or local events are coming up that could affect bar traffic?${getUpcomingHolidays()} Also include local festivals, neighborhood events, or community gatherings in the area — not concerts or theater. Cover both the next 7 days and the next month.`, type: "textarea", good: "Next week: Azalea Festival runs Saturday and Sunday two blocks away — we typically see a 20 to 30 percent walk-in spike on Saturday afternoon. I am adding a third bar staff member Saturday and prepping a festival-day cocktail special. Next month: 4th of July falls on a Friday this year. I am planning a Thursday evening pre-celebration event and will have a patriotic cocktail menu ready by June 25.", bad: "Nothing major coming up that I know of." },
@@ -1456,13 +1460,17 @@ function BriefReadOnlyView({ managerId, mgrLabel, currentWeekSub, prevSubData, o
           )}
 
           {/* PW vs PY comparison — same as CEO view */}
-          {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order"].some(k => currentWeekSub[k] != null && currentWeekSub[k] !== "") && (
+          {["pw_sales","pw_kitchen_sales","pw_bar_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order","pw_bev_cost_pct","pw_events"].some(k => currentWeekSub[k] != null && currentWeekSub[k] !== "") && (
             <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
               <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
               <div className="kpi-grid">
                 {[
                   { lbl: "Sales",          pw: currentWeekSub.pw_sales || currentWeekSub.pw_kitchen_sales, pyp: currentWeekSub.pyp_sales || currentWeekSub.pyp_kitchen_sales, fmt: v => `$${parseNum(v).toLocaleString()}`, goodDir: "up" },
+                  { lbl: "Bar Sales",      pw: currentWeekSub.pw_bar_sales,       pyp: currentWeekSub.pyp_bar_sales,       fmt: v => `$${parseNum(v).toLocaleString()}`,                                                     goodDir: "up" },
                   { lbl: "Labor %",        pw: currentWeekSub.pw_labor_pct,       pyp: currentWeekSub.pyp_labor_pct,       fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
+                  { lbl: "Beverage Cost %",pw: currentWeekSub.pw_bev_cost_pct,    pyp: currentWeekSub.pyp_bev_cost_pct,    fmt: v => `${parseNum(v)}%`,                                                                       goodDir: "down" },
+                  { lbl: "Events",         pw: currentWeekSub.pw_events,          pyp: currentWeekSub.pyp_events,          fmt: v => v,                                                                                       goodDir: "up" },
+                  { lbl: "Top Seller",     pw: currentWeekSub.pw_top_seller,      pyp: currentWeekSub.pyp_top_seller,      fmt: v => v },
                   { lbl: "Transactions",   pw: currentWeekSub.pw_txn_count,       pyp: currentWeekSub.pyp_txn_count,       fmt: v => v,                                                                                       goodDir: "up" },
                   { lbl: "Avg Basket",     pw: currentWeekSub.pw_avg_basket,      pyp: currentWeekSub.pyp_avg_basket,      fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },                    goodDir: "up" },
                   { lbl: "Top Category",   pw: currentWeekSub.pw_top_cat,         pyp: currentWeekSub.pyp_top_cat,         fmt: v => v },
@@ -2195,9 +2203,9 @@ function OIManagerCard({ id, allOpenItems, newItemText, setNewItemText, newItemD
 }
 
 // ── MGR BRIEF CARD (module-level to prevent focus loss on re-render) ──────────
-function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote, canEdit, onSaveEdit }) {
+function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved, handleSaveCEONote, canEdit, onSaveEdit, defaultExpanded = false, showNoteEditor = true }) {
   const m = MANAGERS[id]; const s = sub;
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [prevSub, setPrevSub] = useState(null);
   const [prevSubFetched, setPrevSubFetched] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -2304,13 +2312,17 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
                   </div>
                 </div>
               )}
-              {["pw_sales","pw_kitchen_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order"].some(k => s[k] != null && s[k] !== "") && (
+              {["pw_sales","pw_kitchen_sales","pw_bar_sales","pw_labor_pct","pw_avg_basket","pw_txn_count","pw_food_cost_pct","pw_orders","pw_total_sales","pw_fulfill","pw_avg_order","pw_bev_cost_pct","pw_events"].some(k => s[k] != null && s[k] !== "") && (
                 <div style={{ background: "var(--blue-light)", border: "1px solid #7aabe0", borderRadius: 4, padding: "14px 16px", marginBottom: 18 }}>
                   <div className="r-lbl" style={{ color: "var(--blue)", marginBottom: 10 }}>Prior Week (PW) vs Prior Year Same Week (PY)</div>
                   <div className="kpi-grid">
                     {[
                       { lbl: "Sales",           pw: s.pw_sales || s.pw_kitchen_sales, pyp: s.pyp_sales || s.pyp_kitchen_sales, pwKey: (s.pw_sales != null && s.pw_sales !== "") ? "pw_sales" : "pw_kitchen_sales", pypKey: (s.pyp_sales != null && s.pyp_sales !== "") ? "pyp_sales" : "pyp_kitchen_sales", fmt: v => `$${parseNum(v).toLocaleString()}`,                    goodDir: "up" },
+                      { lbl: "Bar Sales",       pw: s.pw_bar_sales,        pyp: s.pyp_bar_sales,        pwKey: "pw_bar_sales",        pypKey: "pyp_bar_sales",        fmt: v => `$${parseNum(v).toLocaleString()}`,                                           goodDir: "up" },
                       { lbl: "Labor %",         pw: s.pw_labor_pct,        pyp: s.pyp_labor_pct,        pwKey: "pw_labor_pct",        pypKey: "pyp_labor_pct",        fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
+                      { lbl: "Beverage Cost %", pw: s.pw_bev_cost_pct,     pyp: s.pyp_bev_cost_pct,     pwKey: "pw_bev_cost_pct",     pypKey: "pyp_bev_cost_pct",     fmt: v => `${parseNum(v)}%`,                                                             goodDir: "down" },
+                      { lbl: "Events",          pw: s.pw_events,           pyp: s.pyp_events,           pwKey: "pw_events",           pypKey: "pyp_events",           fmt: v => v,                                                                              goodDir: "up" },
+                      { lbl: "Top Seller",      pw: s.pw_top_seller,       pyp: s.pyp_top_seller,       pwKey: "pw_top_seller",       pypKey: "pyp_top_seller",       fmt: v => v },
                       { lbl: "Transactions",    pw: s.pw_txn_count,        pyp: s.pyp_txn_count,        pwKey: "pw_txn_count",        pypKey: "pyp_txn_count",        fmt: v => v,                                                                              goodDir: "up" },
                       { lbl: "Avg Basket",      pw: s.pw_avg_basket,       pyp: s.pyp_avg_basket,       pwKey: "pw_avg_basket",       pypKey: "pyp_avg_basket",       fmt: v => { const n = parseNum(v); return isNaN(n) ? v : `$${n.toFixed(2)}`; },         goodDir: "up" },
                       { lbl: "Avg Items/Sale",  pw: s.pw_avg_items,        pyp: s.pyp_avg_items,        pwKey: "pw_avg_items",        pypKey: "pyp_avg_items",        fmt: v => v,                                                                              goodDir: "up" },
@@ -2441,14 +2453,16 @@ function MgrBriefCard({ id, sub, selectedWeek, ceoNotes, setCeoNotes, noteSaved,
               ))}
               {s.obstacle_followup === "Yes, needs CEO input" && s.obstacle && <div className="flag"><div className="flag-lbl">Flagged for CEO Follow-Up</div><div className="flag-text">{s.obstacle}</div></div>}
               {s.escalation && s.escalation.toLowerCase() !== "none" && <div className="flag flag-warn"><div className="flag-lbl">Ownership Decision Required</div><div className="flag-text">{s.escalation}</div></div>}
-              <div className="ceo-note-editor">
-                <div className="ceo-note-editor-label">Note to {m.label.split(" ")[0]}</div>
-                <textarea className="ceo-note-input" placeholder={`Leave a note for ${m.label.split(" ")[0]}...`} value={ceoNotes[id] || ""} onChange={e => setCeoNotes(p => ({ ...p, [id]: e.target.value }))} />
-                <div style={{ display: "flex", alignItems: "center" }}>
-                  <button className="ceo-note-save" onClick={() => handleSaveCEONote(id)}>Save Note</button>
-                  {noteSaved[id] && <span className="ceo-note-saved">✓ Saved</span>}
+              {showNoteEditor && (
+                <div className="ceo-note-editor">
+                  <div className="ceo-note-editor-label">Note to {m.label.split(" ")[0]}</div>
+                  <textarea className="ceo-note-input" placeholder={`Leave a note for ${m.label.split(" ")[0]}...`} value={ceoNotes[id] || ""} onChange={e => setCeoNotes(p => ({ ...p, [id]: e.target.value }))} />
+                  <div style={{ display: "flex", alignItems: "center" }}>
+                    <button className="ceo-note-save" onClick={() => handleSaveCEONote(id)}>Save Note</button>
+                    {noteSaved[id] && <span className="ceo-note-saved">✓ Saved</span>}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </div>
@@ -3809,6 +3823,18 @@ function Dashboard({ onLogout }) {
     setSubs(prev => ({ ...prev, [id]: newData }));
   };
 
+  // Same edit action as Brief Submissions, but scoped to managerSubs/viewSub (Manager
+  // Submission History) so editing a past week never overwrites the current week's
+  // cache in `subs`.
+  const handleUpdateHistorySub = async (id, weekKey, newData) => {
+    await updateSub(id, weekKey, newData);
+    setManagerSubs(prev => ({
+      ...prev,
+      [id]: (prev[id] || []).map(row => row.week_key === weekKey ? { ...row, data: newData } : row),
+    }));
+    setViewSub(prev => (prev ? { ...prev, data: newData } : prev));
+  };
+
   const handleAddOI = async (managerId) => {
     const text = (newItemText[managerId] || "").trim();
     const due = newItemDue[managerId] || "";
@@ -4231,7 +4257,7 @@ function Dashboard({ onLogout }) {
                     {msubs.map(s => (
                       <div key={s.id} className="sub-row">
                         <div className="sub-week">{s.week_key}</div>
-                        <button className="sub-row-btn" onClick={() => setViewSub({ ...s, manager_id: id })}>View</button>
+                        <button className="sub-row-btn" onClick={() => setViewSub({ managerId: id, weekKey: s.week_key, data: s.data })}>View</button>
                         <button className="sub-row-btn sub-row-del" onClick={() => setManageDelTarget({ managerId: id, weekKey: s.week_key })}>Delete</button>
                       </div>
                     ))}
@@ -4243,7 +4269,30 @@ function Dashboard({ onLogout }) {
         </div>
       )}
 
-      {viewSub && <SubModal sub={viewSub} mgrLabel={MANAGERS[viewSub.manager_id]?.label || ""} onClose={() => setViewSub(null)} />}
+      {viewSub && (
+        <div className="sub-modal-backdrop" onClick={() => setViewSub(null)}>
+          <div style={{ width: "100%", maxWidth: 680, position: "relative" }} onClick={e => e.stopPropagation()}>
+            <button className="sub-modal-close" onClick={() => setViewSub(null)} style={{ top: -6, right: -6, background: "#fff", borderRadius: "50%", width: 28, height: 28, boxShadow: "0 1px 4px rgba(0,0,0,.25)" }}>✕</button>
+            <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, color: "#fff", textTransform: "uppercase", letterSpacing: ".08em", marginBottom: 8 }}>Viewing submission — {viewSub.weekKey}</div>
+            {/* Same MgrBriefCard used on the Brief Submissions tab — identical KPI grid, PW/PY
+                comparisons, and cohort tables, so a past week looks exactly like the current one.
+                Note editor is hidden here since CEO notes aren't week-scoped. */}
+            <MgrBriefCard
+              id={viewSub.managerId}
+              sub={viewSub.data}
+              selectedWeek={viewSub.weekKey}
+              ceoNotes={ceoNotes}
+              setCeoNotes={setCeoNotes}
+              noteSaved={noteSaved}
+              handleSaveCEONote={handleSaveCEONote}
+              canEdit={true}
+              onSaveEdit={handleUpdateHistorySub}
+              defaultExpanded={true}
+              showNoteEditor={false}
+            />
+          </div>
+        </div>
+      )}
 
       {previewMgr && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", zIndex: 200, display: "flex", flexDirection: "column" }}>
