@@ -4919,9 +4919,12 @@ async function fileToJpegs(file) {
   return out;
 }
 
-// ── QR UPLOAD SCREEN (locked: the only screen reachable from ?upload=ms or ?upload=cb)
-function HospUpload({ location }) {
-  const loc = HOSP_LOCATIONS[location];
+// ── QR UPLOAD SCREEN (locked: the only screen reachable from ?upload=log, ?upload=ms or ?upload=cb)
+// ?upload=log is the single shared link: the PIN decides the location.
+function HospUpload({ location: urlLocation }) {
+  const anyLoc = urlLocation === "log";
+  const [location, setLocation] = useState(anyLoc ? null : urlLocation);
+  const loc = location ? HOSP_LOCATIONS[location] : null;
   const today = new Date(); const minD = new Date(); minD.setDate(minD.getDate() - 7);
   const [pinOk, setPinOk] = useState(false);
   const [pin, setPin] = useState("");
@@ -4966,15 +4969,20 @@ function HospUpload({ location }) {
     setBusy("");
   };
 
-  if (!loc) return <div className="screen screen-center"><div className="wrap"><div className="err">Unknown location. Rescan the QR code.</div></div></div>;
+  const checkPin = () => {
+    const match = anyLoc ? Object.keys(HOSP_LOCATIONS).find(k => HOSP_LOCATIONS[k].pin === pin) : (pin === loc.pin ? location : null);
+    if (match) { setLocation(match); setPinOk(true); setErr(""); } else setErr("Incorrect PIN.");
+  };
+
+  if (!anyLoc && !loc) return <div className="screen screen-center"><div className="wrap"><div className="err">Unknown location. Rescan the QR code.</div></div></div>;
 
   if (!pinOk) return (
     <div className="screen screen-center"><div className="wrap"><div className="login-card">
-      <div className="login-eyebrow">Hospitality Log · {loc.label}</div>
+      <div className="login-eyebrow">Hospitality Log{loc ? ` · ${loc.label}` : ""}</div>
       <div className="login-h1">Enter Location PIN</div>
       {err && <div className="err">{err}</div>}
-      <div className="field"><input type="password" inputMode="numeric" maxLength={4} value={pin} placeholder="····" onChange={e => setPin(e.target.value)} onKeyDown={e => e.key === "Enter" && (pin === loc.pin ? (setPinOk(true), setErr("")) : setErr("Incorrect PIN."))} /></div>
-      <button className="btn" onClick={() => pin === loc.pin ? (setPinOk(true), setErr("")) : setErr("Incorrect PIN.")}>Continue →</button>
+      <div className="field"><input type="password" inputMode="numeric" maxLength={4} value={pin} placeholder="····" onChange={e => setPin(e.target.value)} onKeyDown={e => e.key === "Enter" && checkPin()} /></div>
+      <button className="btn" onClick={checkPin}>Continue →</button>
     </div></div></div>
   );
 
@@ -5012,7 +5020,7 @@ function HospUpload({ location }) {
           </div>
         )}
       </div>
-      {name.trim() && <div className="hosp-muted" style={{ marginBottom: 10 }}>Submitting as: {cleanName(name)}</div>}
+      {name.trim() && <div className="hosp-muted" style={{ marginBottom: 10 }}>Submitting as: {cleanName(name)} at {loc.label}</div>}
       <button className="btn" disabled={!!busy} onClick={submit}>{busy || "Submit Sheet ✓"}</button>
     </div></div></div>
   );
