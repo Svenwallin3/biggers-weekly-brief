@@ -4295,6 +4295,7 @@ function Dashboard({ onLogout }) {
               </div>
             );
           })}
+          <HospLogsManage />
         </div>
       )}
 
@@ -5027,74 +5028,168 @@ function HospUpload({ location: urlLocation }) {
   );
 }
 
-// ── WEEKLY SUMMARY (expects Phase 2 `extracted` fields; shows coverage and sheets until then)
-function hospSynopsis(logs) {
-  const done = logs.filter(l => l.extraction_status === "done" && l.extracted);
-  const late = logs.filter(l => new Date(l.created_at) - new Date(l.shift_date + "T23:59:59") > 86400000).length;
-  const tally = (o, k) => { if (k) o[k] = (o[k] || 0) + 1; };
-  const strengths = {}, cats = {}, emps = {}, guessed = {}, qs = {}, qEx = {}; let weak = 0;
-  done.forEach(({ extracted: x }) => {
-    (x.lead_doing_well || []).forEach(s => tally(strengths, s));
-    (x.floor_misses || []).forEach(m => { const e = m.employee && m.employee.trim(); tally(cats, m.category); tally(emps, e); if (e && m.name_guessed) guessed[e] = true; });
-    // Questions group by topic; "Other" questions are listed as written.
-    (x.customer_questions || []).forEach(q => { const k = typeof q === "string" ? q : (q.topic === "Other" ? q.question : q.topic); tally(qs, k); if (typeof q !== "string" && q.topic !== "Other" && !qEx[k]) qEx[k] = q.question; });
-    if (x.form_quality && x.form_quality !== "complete") weak++;
-  });
-  const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
-  const failed = logs.filter(l => l.extraction_status === "failed").length;
-  // A "?" after a name means at least one entry for that name was a guess. Check the original photo before acting on it.
-  return { analyzed: done.length, failed, late, weak, strengths: top(strengths, 3), cats: top(cats, 4), repeat: top(emps, 10).filter(([, c]) => c >= 2).map(([e, c]) => [guessed[e] ? `${e}?` : e, c]), qs: top(qs, 4), qEx };
+// Days of a Sunday to Saturday week that have a sheet, and days that do not.
+function hospDays(range, logs) {
+  const have = new Set(logs.map(l => l.shift_date));
+  const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const yes = [], no = [];
+  const d = new Date(range.start + "T12:00:00");
+  for (let i = 0; i < 7; i++) { (have.has(ymd(d)) ? yes : no).push(names[d.getDay()]); d.setDate(d.getDate() + 1); }
+  return { yes, no };
 }
 
-function HospWeekPanel({ location, range, showResponse, response }) {
+// Loads the saved weekly analysis, or asks hosp-weekly to write it when the week is closed
+// and the saved one is missing or out of date (new sheets analyzed since).
+async function hospLoadWeekly(location, range, logs, force, onWriting) {
+  if (range.end >= ymd(new Date())) return { status: "open" };
+  const ids = logs.filter(l => l.extraction_status === "done").map(l => l.id).sort((a, b) => a - b);
+  if (!ids.length) return { status: "none" };
+  try {
+    const { data } = await supabase.from("hospitality_weekly").select("*").eq("location", location).eq("week_start", range.start).maybeSingle();
+    const same = data && JSON.stringify([...(data.sheet_ids || [])].sort((a, b) => a - b)) === JSON.stringify(ids);
+    if (data && same && !force && (data.status === "done" || data.status === "failed")) return data;
+    if (onWriting) onWriting();
+    const { data: res, error } = await supabase.functions.invoke("hosp-weekly", { body: { location, week_start: range.start, week_end: range.end } });
+    if (error) { console.error(error); return { status: "failed", error: "Could not reach the weekly analysis.", summary: data?.summary }; }
+    return res;
+  } catch (e) { console.error(e); return { status: "failed", error: "Could not load the weekly analysis." }; }
+}
+
+function HospWeekPanel({ location, range, showResponse, response, sheetsOpen = false }) {
   const [logs, setLogs] = useState(null);
   const [view, setView] = useState(null);
   const [reload, setReload] = useState(0);
   const [retrying, setRetrying] = useState({});
+  const [weekly, setWeekly] = useState(null);
+  const [showSheets, setShowSheets] = useState(sheetsOpen);
   useEffect(() => { let on = true; setLogs(null); getHospLogs(location, range.start, range.end).then(d => { if (on) setLogs(d); }); return () => { on = false; }; }, [location, range.start, range.end, reload]);
+  useEffect(() => {
+    if (!logs) return; let on = true; setWeekly(null);
+    hospLoadWeekly(location, range, logs, false, () => { if (on) setWeekly({ status: "writing" }); }).then(w => { if (on) setWeekly(w); });
+    return () => { on = false; };
+  }, [logs]);
   const retry = async (e, l) => { e.stopPropagation(); setRetrying(r => ({ ...r, [l.id]: true })); await hospRetry(l.id); await hospWaitDone(l.id, l.extracted?.failed_at); setRetrying(r => ({ ...r, [l.id]: false })); setReload(n => n + 1); };
+  const retryWeekly = async () => { setWeekly({ status: "writing" }); setWeekly(await hospLoadWeekly(location, range, logs, true)); };
   const loc = HOSP_LOCATIONS[location];
-  const syn = logs ? hospSynopsis(logs) : null;
+  if (!logs) return <div className="hosp-panel"><div className="hosp-muted">Loading hospitality...</div></div>;
+
+  const days = hospDays(range, logs);
+  const late = logs.filter(l => new Date(l.created_at) - new Date(l.shift_date + "T23:59:59") > 86400000).length;
+  const pending = logs.filter(l => l.extraction_status === "pending").length;
+  const failed = logs.filter(l => l.extraction_status === "failed").length;
+  const s = weekly?.summary;
+  const box = { background: "var(--accent-light)", borderLeft: "4px solid var(--accent)", borderRadius: 4, padding: "12px 14px", marginBottom: 12 };
+  const lbl = { fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--accent)", fontWeight: 600 };
+  const line = (k, v) => v ? <div style={{ fontSize: 14, color: "var(--ink)", marginTop: 6, lineHeight: 1.5 }}><strong style={{ color: "var(--accent)" }}>{k}:</strong> {v}</div> : null;
+  const qBadge = (x) => x?.form_quality && x.form_quality !== "complete" ? <span className="badge" style={{ background: "var(--gold-light)", color: "var(--gold)" }}>{x.form_quality === "thin" ? "Thin" : "Incomplete"}</span> : null;
+
   return (
     <div className="hosp-panel">
-      <div className="hosp-head"><div className="hosp-title">Hospitality · {loc.label}</div><div className="hosp-range">{range.label}</div></div>
-      {!logs ? <div className="hosp-muted">Loading...</div> : (
-        <div>
-          <div className="hosp-stats">
-            <span>{logs.length} shift{logs.length !== 1 ? "s" : ""} logged</span>
-            {syn.late > 0 && <span className="hosp-warn">{syn.late} uploaded late</span>}
-            {logs.length - syn.analyzed - syn.failed > 0 && <span>{logs.length - syn.analyzed - syn.failed} pending analysis</span>}
-            {syn.failed > 0 && <span className="hosp-warn">{syn.failed} failed analysis</span>}
+      <div style={box}>
+        <div style={lbl}>Weekly Hospitality Analysis · {loc.label} · {range.label}</div>
+        <div style={{ fontSize: 13, color: "var(--ink3)", marginTop: 4 }}>
+          {logs.length ? <>Submitted: {days.yes.join(", ")} · No sheet: {days.no.join(", ") || "none"}</> : "No sheets uploaded for this week."}
+        </div>
+        {(late > 0 || pending > 0 || failed > 0) && (
+          <div className="hosp-stats" style={{ margin: "4px 0 0" }}>
+            {late > 0 && <span className="hosp-warn">{late} uploaded late</span>}
+            {pending > 0 && <span>{pending} pending analysis</span>}
+            {failed > 0 && <span className="hosp-warn">{failed} failed analysis</span>}
           </div>
-          {logs.length === 0 && <div className="hosp-muted">No sheets uploaded for this week.</div>}
-          {syn.analyzed > 0 && (
-            <div>
-              <div className="hosp-sub">Lead</div>
-              {syn.strengths.length > 0 ? <ul className="hosp-list">{syn.strengths.map(([s]) => <li key={s}>{s}</li>)}</ul> : <div className="hosp-muted">No strengths noted.</div>}
-              {syn.weak > 0 && <div className="hosp-warn">{syn.weak} sheet{syn.weak !== 1 ? "s" : ""} thin or incomplete</div>}
-              <div className="hosp-sub">Floor Misses</div>
-              {syn.cats.length > 0 ? <ul className="hosp-list">{syn.cats.map(([c, n]) => <li key={c}>{c} ({n})</li>)}</ul> : <div className="hosp-muted">No misses recorded.</div>}
-              {syn.repeat.length > 0 && <div className="hosp-warn">Repeat names: {syn.repeat.map(([e, n]) => `${e} (${n})`).join(", ")}</div>}
-              {syn.qs.length > 0 && (<div><div className="hosp-sub">Common Customer Questions</div><ul className="hosp-list">{syn.qs.map(([q, n]) => <li key={q}>{q} ({n}){syn.qEx[q] && <span style={{ color: "var(--ink4)" }}> · e.g. "{syn.qEx[q]}"</span>}</li>)}</ul></div>)}
+        )}
+        {weekly?.status === "open" && logs.length > 0 && <div className="hosp-muted" style={{ marginTop: 6 }}>Week in progress. The weekly analysis is written once the week closes Saturday night.</div>}
+        {weekly?.status === "none" && logs.length > 0 && <div className="hosp-muted" style={{ marginTop: 6 }}>The weekly analysis appears once the sheets are analyzed.</div>}
+        {weekly?.status === "writing" && <div className="hosp-muted" style={{ marginTop: 6 }}>Writing weekly analysis, about 30 seconds...</div>}
+        {s && weekly?.status !== "writing" && (
+          <>
+            {line("Strong", s.strong)}
+            {line("Weak", s.weak)}
+            {line("Lead coaching", s.lead_coaching)}
+            {line("Guests asked", s.guests)}
+            {line("Focus this week", s.focus)}
+            {s.updated && <div className="hosp-muted" style={{ marginTop: 6 }}>Updated with late sheets.</div>}
+          </>
+        )}
+        {weekly?.status === "failed" && <div className="hosp-warn" style={{ marginTop: 6 }}>Weekly analysis failed: {weekly.error} <button className="sub-row-btn" onClick={retryWeekly}>Retry</button></div>}
+      </div>
+      {showResponse && (<div><div className="hosp-sub">GM Response</div><div className="r-text">{response || "No response submitted."}</div></div>)}
+      {logs.length > 0 && (
+        <div>
+          <div className="hosp-sub" style={{ cursor: "pointer" }} onClick={() => setShowSheets(v => !v)}>{showSheets ? "▾ Sheets" : "▸ See sheets"} ({logs.length})</div>
+          {showSheets && logs.map(l => (
+            <div key={l.id} className="sub-row hosp-row" onClick={() => setView(l)}>
+              <div className="sub-week">{fmtShortDay(l.shift_date)} · {l.lead_name}{l.shift_start ? ` · ${fmtTime(l.shift_start)}${l.shift_end ? `–${fmtTime(l.shift_end)}` : ""}` : ""}</div>
+              <span className={`badge ${l.extraction_status === "done" ? "badge-g" : l.extraction_status === "failed" ? "badge-r" : ""}`}>{l.extraction_status === "done" ? "Analyzed" : l.extraction_status === "failed" ? "Failed" : "Pending"}</span>
+              {l.extraction_status === "done" && qBadge(l.extracted)}
+              {l.extraction_status === "failed" && <button className="sub-row-btn" disabled={!!retrying[l.id]} onClick={e => retry(e, l)}>{retrying[l.id] ? "Retrying..." : "Retry"}</button>}
+              <button className="sub-row-btn">View</button>
             </div>
-          )}
-          {showResponse && (<div><div className="hosp-sub">GM Response</div><div className="r-text">{response || "No response submitted."}</div></div>)}
-          {logs.length > 0 && (
-            <div>
-              <div className="hosp-sub">Sheets</div>
-              {logs.map(l => (
-                <div key={l.id} className="sub-row hosp-row" onClick={() => setView(l)}>
-                  <div className="sub-week">{fmtShortDay(l.shift_date)} · {l.lead_name}{l.shift_start ? ` · ${fmtTime(l.shift_start)}${l.shift_end ? `–${fmtTime(l.shift_end)}` : ""}` : ""}</div>
-                  <span className={`badge ${l.extraction_status === "done" ? "badge-g" : l.extraction_status === "failed" ? "badge-r" : ""}`}>{l.extraction_status === "done" ? "Analyzed" : l.extraction_status === "failed" ? "Failed" : "Pending"}</span>
-                  {l.extraction_status === "failed" && <button className="sub-row-btn" disabled={!!retrying[l.id]} onClick={e => retry(e, l)}>{retrying[l.id] ? "Retrying..." : "Retry"}</button>}
-                  <button className="sub-row-btn">View</button>
-                </div>
-              ))}
-            </div>
-          )}
+          ))}
         </div>
       )}
       {view && <HospSheetModal log={view} onClose={() => setView(null)} />}
+    </div>
+  );
+}
+
+// Manage tab: every hospitality sheet, by location, then by Sunday to Saturday week.
+function HospLogsManage() {
+  const [all, setAll] = useState(null);
+  const [openLoc, setOpenLoc] = useState(null);
+  const [openWeek, setOpenWeek] = useState(null);
+  useEffect(() => {
+    (async () => {
+      try { const { data } = await supabase.from("hospitality_logs").select("id, location, shift_date").order("shift_date", { ascending: false }).limit(5000); setAll(data || []); }
+      catch (e) { console.error(e); setAll([]); }
+    })();
+  }, []);
+  const today = ymd(new Date());
+  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weeksFor = (loc) => {
+    const map = {};
+    (all || []).filter(r => r.location === loc).forEach(r => {
+      const d = new Date(r.shift_date + "T12:00:00"); const dow = d.getDay(); d.setDate(d.getDate() - dow);
+      const start = ymd(d); const e = new Date(d); e.setDate(e.getDate() + 6); const end = ymd(e);
+      map[start] = map[start] || { start, end, label: `${fmtShortDay(start)} – ${fmtShortDay(end)}`, count: 0, dows: new Set() };
+      map[start].count++; map[start].dows.add(dow);
+    });
+    return Object.values(map).sort((a, b) => (a.start < b.start ? 1 : -1));
+  };
+  return (
+    <div>
+      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "26px 0 12px", borderTop: "1px solid var(--border)", paddingTop: 20 }}>Hospitality Logs</div>
+      {!all && <div className="hosp-muted">Loading...</div>}
+      {all && Object.keys(HOSP_LOCATIONS).map(loc => {
+        const weeks = weeksFor(loc); const n = weeks.reduce((t, w) => t + w.count, 0); const isOpen = openLoc === loc;
+        return (
+          <div key={loc} className="mgr-collapse">
+            <div className="mgr-collapse-head" onClick={() => { setOpenLoc(isOpen ? null : loc); setOpenWeek(null); }}>
+              <div className="mgr-collapse-name">{HOSP_LOCATIONS[loc].label}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <span className="mgr-collapse-count">{n} sheet{n !== 1 ? "s" : ""}</span>
+                <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{isOpen ? "▲" : "▼"}</span>
+              </div>
+            </div>
+            {isOpen && (
+              <div className="mgr-collapse-body">
+                {weeks.length === 0 && <div className="empty" style={{ padding: "12px 16px" }}>No sheets uploaded yet.</div>}
+                {weeks.map(w => {
+                  const key = `${loc}|${w.start}`; const wOpen = openWeek === key;
+                  return (
+                    <div key={key}>
+                      <div className="sub-row" style={{ cursor: "pointer" }} onClick={() => setOpenWeek(wOpen ? null : key)}>
+                        <div className="sub-week">{w.label}{w.end >= today ? " · In progress" : ""} · {w.count} sheet{w.count !== 1 ? "s" : ""} · {[...w.dows].sort().map(i => dayNames[i]).join(", ")}</div>
+                        <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{wOpen ? "▲" : "▼"}</span>
+                      </div>
+                      {wOpen && <div style={{ padding: "10px 12px" }}><HospWeekPanel location={loc} range={{ start: w.start, end: w.end, label: w.label }} sheetsOpen /></div>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
