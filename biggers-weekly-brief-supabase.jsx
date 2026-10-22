@@ -3973,6 +3973,7 @@ function Dashboard({ onLogout }) {
         </div>
         <button className="logout-hdr" onClick={onLogout}>Sign out</button>
       </div>
+      <HospAlerts />
 
       <div className="week-selector">
         <span className="week-selector-label">Viewing week of</span>
@@ -5031,21 +5032,27 @@ function hospSynopsis(logs) {
   const done = logs.filter(l => l.extraction_status === "done" && l.extracted);
   const late = logs.filter(l => new Date(l.created_at) - new Date(l.shift_date + "T23:59:59") > 86400000).length;
   const tally = (o, k) => { if (k) o[k] = (o[k] || 0) + 1; };
-  const strengths = {}, cats = {}, emps = {}, qs = {}; let weak = 0;
+  const strengths = {}, cats = {}, emps = {}, guessed = {}, qs = {}, qEx = {}; let weak = 0;
   done.forEach(({ extracted: x }) => {
     (x.lead_doing_well || []).forEach(s => tally(strengths, s));
-    (x.floor_misses || []).forEach(m => { tally(cats, m.category); tally(emps, m.employee && m.employee.trim()); });
-    (x.customer_questions || []).forEach(q => tally(qs, q));
+    (x.floor_misses || []).forEach(m => { const e = m.employee && m.employee.trim(); tally(cats, m.category); tally(emps, e); if (e && m.name_guessed) guessed[e] = true; });
+    // Questions group by topic; "Other" questions are listed as written.
+    (x.customer_questions || []).forEach(q => { const k = typeof q === "string" ? q : (q.topic === "Other" ? q.question : q.topic); tally(qs, k); if (typeof q !== "string" && q.topic !== "Other" && !qEx[k]) qEx[k] = q.question; });
     if (x.form_quality && x.form_quality !== "complete") weak++;
   });
   const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
-  return { analyzed: done.length, late, weak, strengths: top(strengths, 3), cats: top(cats, 4), repeat: top(emps, 10).filter(([, c]) => c >= 2), qs: top(qs, 4) };
+  const failed = logs.filter(l => l.extraction_status === "failed").length;
+  // A "?" after a name means at least one entry for that name was a guess. Check the original photo before acting on it.
+  return { analyzed: done.length, failed, late, weak, strengths: top(strengths, 3), cats: top(cats, 4), repeat: top(emps, 10).filter(([, c]) => c >= 2).map(([e, c]) => [guessed[e] ? `${e}?` : e, c]), qs: top(qs, 4), qEx };
 }
 
 function HospWeekPanel({ location, range, showResponse, response }) {
   const [logs, setLogs] = useState(null);
   const [view, setView] = useState(null);
-  useEffect(() => { let on = true; setLogs(null); getHospLogs(location, range.start, range.end).then(d => { if (on) setLogs(d); }); return () => { on = false; }; }, [location, range.start, range.end]);
+  const [reload, setReload] = useState(0);
+  const [retrying, setRetrying] = useState({});
+  useEffect(() => { let on = true; setLogs(null); getHospLogs(location, range.start, range.end).then(d => { if (on) setLogs(d); }); return () => { on = false; }; }, [location, range.start, range.end, reload]);
+  const retry = async (e, l) => { e.stopPropagation(); setRetrying(r => ({ ...r, [l.id]: true })); await hospRetry(l.id); await hospWaitDone(l.id, l.extracted?.failed_at); setRetrying(r => ({ ...r, [l.id]: false })); setReload(n => n + 1); };
   const loc = HOSP_LOCATIONS[location];
   const syn = logs ? hospSynopsis(logs) : null;
   return (
@@ -5056,7 +5063,8 @@ function HospWeekPanel({ location, range, showResponse, response }) {
           <div className="hosp-stats">
             <span>{logs.length} shift{logs.length !== 1 ? "s" : ""} logged</span>
             {syn.late > 0 && <span className="hosp-warn">{syn.late} uploaded late</span>}
-            {logs.length - syn.analyzed > 0 && <span>{logs.length - syn.analyzed} pending analysis</span>}
+            {logs.length - syn.analyzed - syn.failed > 0 && <span>{logs.length - syn.analyzed - syn.failed} pending analysis</span>}
+            {syn.failed > 0 && <span className="hosp-warn">{syn.failed} failed analysis</span>}
           </div>
           {logs.length === 0 && <div className="hosp-muted">No sheets uploaded for this week.</div>}
           {syn.analyzed > 0 && (
@@ -5067,7 +5075,7 @@ function HospWeekPanel({ location, range, showResponse, response }) {
               <div className="hosp-sub">Floor Misses</div>
               {syn.cats.length > 0 ? <ul className="hosp-list">{syn.cats.map(([c, n]) => <li key={c}>{c} ({n})</li>)}</ul> : <div className="hosp-muted">No misses recorded.</div>}
               {syn.repeat.length > 0 && <div className="hosp-warn">Repeat names: {syn.repeat.map(([e, n]) => `${e} (${n})`).join(", ")}</div>}
-              {syn.qs.length > 0 && (<div><div className="hosp-sub">Common Customer Questions</div><ul className="hosp-list">{syn.qs.map(([q]) => <li key={q}>{q}</li>)}</ul></div>)}
+              {syn.qs.length > 0 && (<div><div className="hosp-sub">Common Customer Questions</div><ul className="hosp-list">{syn.qs.map(([q, n]) => <li key={q}>{q} ({n}){syn.qEx[q] && <span style={{ color: "var(--ink4)" }}> · e.g. "{syn.qEx[q]}"</span>}</li>)}</ul></div>)}
             </div>
           )}
           {showResponse && (<div><div className="hosp-sub">GM Response</div><div className="r-text">{response || "No response submitted."}</div></div>)}
@@ -5078,6 +5086,7 @@ function HospWeekPanel({ location, range, showResponse, response }) {
                 <div key={l.id} className="sub-row hosp-row" onClick={() => setView(l)}>
                   <div className="sub-week">{fmtShortDay(l.shift_date)} · {l.lead_name}{l.shift_start ? ` · ${fmtTime(l.shift_start)}${l.shift_end ? `–${fmtTime(l.shift_end)}` : ""}` : ""}</div>
                   <span className={`badge ${l.extraction_status === "done" ? "badge-g" : l.extraction_status === "failed" ? "badge-r" : ""}`}>{l.extraction_status === "done" ? "Analyzed" : l.extraction_status === "failed" ? "Failed" : "Pending"}</span>
+                  {l.extraction_status === "failed" && <button className="sub-row-btn" disabled={!!retrying[l.id]} onClick={e => retry(e, l)}>{retrying[l.id] ? "Retrying..." : "Retry"}</button>}
                   <button className="sub-row-btn">View</button>
                 </div>
               ))}
@@ -5105,9 +5114,117 @@ function HospSheetModal({ log, onClose }) {
           <button className={`tab${mode === "typed" ? " on" : ""}`} onClick={() => setMode("typed")}>Typed</button>
           <button className={`tab${mode === "original" ? " on" : ""}`} onClick={() => setMode("original")}>Original</button>
         </div>
-        {mode === "typed" && (t ? <div className="r-text" style={{ whiteSpace: "pre-wrap" }}>{t}</div> : <div className="hosp-muted">Typed version appears once analysis is live. Tap Original to view the sheet.</div>)}
+        {mode === "typed" && (log.extracted?.card_version === 2 ? <HospCardTyped x={log.extracted} />
+          : t ? <div className="r-text" style={{ whiteSpace: "pre-wrap" }}>{t}</div>
+          : log.extraction_status === "failed" ? <div className="err">Analysis failed: {log.extracted?.error || "unknown error"}. Use Retry on the sheet list, or tap Original to view the sheet.</div>
+          : <div className="hosp-muted">Typed version appears once the sheet is analyzed, usually within a minute. Tap Original to view the sheet.</div>)}
         {mode === "original" && (!urls ? <div className="hosp-muted">Loading...</div> : urls.map((u, i) => u ? <img key={i} src={u} alt={`Page ${i + 1}`} className="hosp-full" /> : <div key={i} className="err">Page {i + 1} could not load.</div>))}
       </div>
+    </div>
+  );
+}
+
+// ── HOSPITALITY ANALYSIS HELPERS (Phase 2: hosp-extract Edge Function)
+async function hospRetry(id) {
+  try { const { error } = await supabase.functions.invoke("hosp-extract", { body: { id } }); if (error) console.error(error); return !error; }
+  catch (e) { console.error(e); return false; }
+}
+// Waits until a retried sheet finishes: done, or failed with a new failure time.
+async function hospWaitDone(id, prevFailedAt, maxMs = 120000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < maxMs) {
+    await new Promise(r => setTimeout(r, 5000));
+    const { data } = await supabase.from("hospitality_logs").select("extraction_status, extracted").eq("id", id).single();
+    if (data && (data.extraction_status === "done" || (data.extraction_status === "failed" && data.extracted?.failed_at !== prevFailedAt))) return data.extraction_status;
+  }
+  return "pending";
+}
+
+// CEO warning: failed sheets, and sheets still pending 15+ minutes after upload (trigger not running).
+function HospAlerts() {
+  const [rows, setRows] = useState([]);
+  const [busy, setBusy] = useState({});
+  const load = async () => {
+    try {
+      const cutoff = new Date(Date.now() - 15 * 60000).toISOString();
+      const { data } = await supabase.from("hospitality_logs").select("id, location, shift_date, lead_name, extraction_status, extracted, created_at")
+        .or(`extraction_status.eq.failed,and(extraction_status.eq.pending,created_at.lt.${cutoff})`).order("created_at", { ascending: false }).limit(20);
+      setRows(data || []);
+    } catch (e) { console.error(e); }
+  };
+  useEffect(() => { load(); }, []);
+  const retry = async (r) => { setBusy(b => ({ ...b, [r.id]: true })); await hospRetry(r.id); await hospWaitDone(r.id, r.extracted?.failed_at); setBusy(b => ({ ...b, [r.id]: false })); load(); };
+  if (!rows.length) return null;
+  return (
+    <div style={{ border: "1px solid var(--warn)", background: "#fdf1ef", borderRadius: 6, padding: "12px 14px", marginBottom: 16 }}>
+      <div style={{ fontWeight: 700, color: "var(--warn)", marginBottom: 6 }}>⚠ {rows.length} hospitality sheet{rows.length !== 1 ? "s" : ""} not analyzed</div>
+      {rows.map(r => (
+        <div key={r.id} style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, padding: "4px 0", flexWrap: "wrap" }}>
+          <span style={{ flex: 1, minWidth: 200 }}>{HOSP_LOCATIONS[r.location]?.label} · {fmtShortDay(r.shift_date)} · {r.lead_name}<br />
+            <span style={{ color: "var(--ink4)" }}>{r.extraction_status === "failed" ? (r.extracted?.error || "Analysis failed.") : "Still pending 15+ minutes after upload. The upload trigger may not be running."}</span></span>
+          <button className="btn btn-ghost btn-sm" disabled={!!busy[r.id]} onClick={() => retry(r)}>{busy[r.id] ? "Retrying..." : "Retry"}</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Typed copy of the Hospitality Shift Card, laid out like the paper card.
+function HospCardTyped({ x }) {
+  const codes = ["Greet", "Present", "Proactive", "Knows & Sells", "Space", "Team Comms"];
+  const keys = ["greet", "present", "proactive", "knows_sells", "space", "team_comms"];
+  const muted = { color: "var(--ink4)" };
+  const nm = p => p.employee
+    ? <>{p.employee}{p.name_guessed && <span style={muted} title={`Seen as: ${p.name_as_seen}`}>?</span>}</>
+    : <span style={muted}>{p.name_as_seen || "[illegible]"}</span>;
+  const cell = { border: "1px solid var(--border)", padding: "5px 6px", fontSize: 12, verticalAlign: "top" };
+  const head = { ...cell, fontFamily: "'IBM Plex Mono', monospace", fontSize: 9, textTransform: "uppercase", letterSpacing: ".04em", background: "#f6f4ef", textAlign: "left" };
+  const sec = { fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".08em", color: "var(--ink3)", margin: "16px 0 6px" };
+  const box = b => (b ? "☑" : "☐");
+  const sc = x.store_check || {};
+  const tally = x.tally || [], coaching = x.coaching || [], qs = x.customer_questions || [];
+  const qLabel = { complete: "Complete", thin: "Thin", incomplete: "Incomplete" };
+  return (
+    <div style={{ fontSize: 13 }}>
+      {(x.form_quality !== "complete" || x.form_quality_note) && (
+        <div className={x.form_quality === "complete" ? "hosp-muted" : "hosp-warn"} style={{ marginBottom: 10 }}>
+          <strong>{qLabel[x.form_quality] || ""}</strong>{x.form_quality_note ? `: ${x.form_quality_note}` : ""}
+        </div>
+      )}
+      <div><strong>Lead:</strong> {x.lead_on_sheet || <span style={muted}>blank</span>} &nbsp; <strong>Date:</strong> {x.date_on_sheet || <span style={muted}>blank</span>} &nbsp; <strong>Shift:</strong> {x.shift_on_sheet}</div>
+
+      <div style={sec}>Floor Tally</div>
+      {tally.length ? (
+        <div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%" }}>
+          <thead><tr><th style={head}>Employee</th>{codes.map((c, i) => <th key={c} style={{ ...head, textAlign: "center" }}>{i + 1} {c}</th>)}</tr></thead>
+          <tbody>{tally.map((t, r) => (
+            <tr key={r}><td style={cell}>{nm(t)}</td>{keys.map(k => <td key={k} style={{ ...cell, textAlign: "center", fontWeight: 700 }}>{t.marks?.[k] || ""}</td>)}</tr>
+          ))}</tbody>
+        </table></div>
+      ) : <div style={muted}>Blank</div>}
+
+      <div style={sec}>Who Did You Coach Today?</div>
+      {coaching.length ? (
+        <div style={{ overflowX: "auto" }}><table style={{ borderCollapse: "collapse", width: "100%" }}>
+          <thead><tr><th style={head}>Name</th><th style={head}>Code</th><th style={head}>What you saw</th><th style={head}>What you told them</th></tr></thead>
+          <tbody>{coaching.map((c, r) => (
+            <tr key={r}><td style={cell}>{nm(c)}</td><td style={cell}>{c.code}{!c.code_written && <span style={muted}>?</span>}</td><td style={cell}>{c.saw}</td><td style={cell}>{c.told}</td></tr>
+          ))}</tbody>
+        </table></div>
+      ) : <div style={muted}>Blank</div>}
+
+      <div style={sec}>Store Check</div>
+      <div>{box(sc.produce_full)} Produce full and fresh &nbsp; {box(sc.displays_tidy)} Displays tidy &nbsp; {box(sc.floors_clean)} Floors clean &nbsp; {box(sc.carts_returned)} Carts and baskets returned</div>
+
+      <div style={sec}>Wrap-Up</div>
+      <div style={{ marginBottom: 6 }}><strong>Guest experience:</strong>{" "}
+        {[1, 2, 3, 4, 5].map(n => <span key={n} style={{ display: "inline-block", width: 22, height: 22, lineHeight: "20px", textAlign: "center", borderRadius: "50%", marginRight: 4, border: x.guest_experience_score === n ? "2px solid var(--ink)" : "1px solid transparent", fontWeight: x.guest_experience_score === n ? 700 : 400 }}>{n}</span>)}
+      </div>
+      <div style={{ marginBottom: 4 }}><strong>Biggest win:</strong> {x.biggest_win || <span style={muted}>blank</span>}</div>
+      <div style={{ marginBottom: 4 }}><strong>Biggest gap:</strong> {x.biggest_gap || <span style={muted}>blank</span>}</div>
+      <div><strong>Common customer questions:</strong></div>
+      {qs.length ? <ul className="hosp-list">{qs.map((q, i) => <li key={i}>{typeof q === "string" ? q : q.question}</li>)}</ul> : <div style={muted}>Blank</div>}
+      {x.other_writing && <div style={{ marginTop: 10 }}><strong>Other notes:</strong> {x.other_writing}</div>}
     </div>
   );
 }
