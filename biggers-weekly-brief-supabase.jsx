@@ -3679,6 +3679,16 @@ function Dashboard({ onLogout }) {
   })();
   const [tab, setTab] = useState(deepLink.tab || "overview");
   const [highlightMeeting, setHighlightMeeting] = useState(deepLink.meeting);
+  // Manage tab: three sections, collapsed on load. A #manage-[meeting] deep link opens Meeting Agendas.
+  const [manageOpen, setManageOpen] = useState({ agendas: !!deepLink.meeting, history: false, hosp: false });
+  const manageBar = (k, label) => (
+    <div className="mgr-collapse" style={{ marginBottom: 10, borderWidth: 2 }}>
+      <div className="mgr-collapse-head" onClick={() => setManageOpen(o => ({ ...o, [k]: !o[k] }))}>
+        <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 12, fontWeight: 600, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink2)" }}>{label}</div>
+        <span style={{ fontFamily: "IBM Plex Mono", fontSize: 12, color: "var(--ink4)" }}>{manageOpen[k] ? "▲" : "▼"}</span>
+      </div>
+    </div>
+  );
   useEffect(() => {
     if (!deepLink.meeting) return;
     const el = document.getElementById(`agenda-${deepLink.meeting}`);
@@ -4256,12 +4266,16 @@ function Dashboard({ onLogout }) {
 
       {tab === "manage" && (
         <div>
-          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", marginBottom: 12 }}>Meeting Agendas</div>
-          <AgendaCard meetingType="ownership" highlighted={highlightMeeting === "ownership"} />
-          {Object.keys(MANAGERS).map(id => <AgendaCard key={id} meetingType={id} highlighted={highlightMeeting === id} />)}
+          {manageBar("agendas", "Meeting Agendas")}
+          {manageOpen.agendas && (
+            <div style={{ marginBottom: 18 }}>
+              <AgendaCard meetingType="ownership" highlighted={highlightMeeting === "ownership"} />
+              {Object.keys(MANAGERS).map(id => <AgendaCard key={id} meetingType={id} highlighted={highlightMeeting === id} />)}
+            </div>
+          )}
 
-          <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "26px 0 12px", borderTop: "1px solid var(--border)", paddingTop: 20 }}>Manager Submission History</div>
-          {Object.keys(MANAGERS).map(id => {
+          {manageBar("history", "Manager Submission History")}
+          {manageOpen.history && Object.keys(MANAGERS).map(id => {
             const msubs = managerSubs[id] || [];
             const isOpen = expandedMgr === id;
             return (
@@ -4295,7 +4309,8 @@ function Dashboard({ onLogout }) {
               </div>
             );
           })}
-          <HospLogsManage />
+          {manageBar("hosp", "Hospitality Logs")}
+          {manageOpen.hosp && <HospLogsManage />}
         </div>
       )}
 
@@ -5157,7 +5172,6 @@ function HospLogsManage() {
   };
   return (
     <div>
-      <div style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 10, textTransform: "uppercase", letterSpacing: ".1em", color: "var(--ink4)", margin: "26px 0 12px", borderTop: "1px solid var(--border)", paddingTop: 20 }}>Hospitality Logs</div>
       {!all && <div className="hosp-muted">Loading...</div>}
       {all && Object.keys(HOSP_LOCATIONS).map(loc => {
         const weeks = weeksFor(loc); const n = weeks.reduce((t, w) => t + w.count, 0); const isOpen = openLoc === loc;
